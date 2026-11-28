@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
 use std::path::Path;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -86,6 +87,47 @@ impl Segments {
         self.0.get(&rank)?.get(from)?.get(to)
     }
 
+    /// Every city a segment starts or ends in.
+    pub fn cities(&self, rank: u8) -> Vec<String> {
+        let mut all = BTreeSet::new();
+        for (from, targets) in self.0.get(&rank).into_iter().flatten() {
+            all.insert(from.clone());
+            all.extend(targets.keys().cloned());
+        }
+        all.into_iter().collect()
+    }
+
+    /// Route with the shortest total segment time (ferries included), Dijkstra.
+    pub fn fastest(&self, rank: u8, from: &str, to: &str) -> Option<Vec<Segment>> {
+        let graph = self.0.get(&rank)?;
+        let mut best: HashMap<&str, (u32, Option<&Segment>)> = HashMap::from([(from, (0, None))]);
+        let mut queue = BinaryHeap::from([Reverse((0u32, from))]);
+        while let Some(Reverse((time, city))) = queue.pop() {
+            if city == to {
+                break;
+            }
+            if time > best[city].0 {
+                continue;
+            }
+            for segment in graph.get(city).into_iter().flat_map(|t| t.values()) {
+                let next = time + segment.time;
+                if best.get(segment.to.as_str()).is_none_or(|(t, _)| next < *t) {
+                    best.insert(&segment.to, (next, Some(segment)));
+                    queue.push(Reverse((next, &segment.to)));
+                }
+            }
+        }
+        let mut route = Vec::new();
+        let mut city = to;
+        while city != from {
+            let segment = best.get(city)?.1?;
+            route.push(segment.clone());
+            city = &segment.from;
+        }
+        route.reverse();
+        (!route.is_empty()).then_some(route)
+    }
+
     pub fn route(&self, rank: u8, cities: &[String]) -> Result<Vec<Segment>, String> {
         if cities.len() < 2 {
             return Err("Trasa potřebuje aspoň dvě města.".into());
@@ -121,6 +163,21 @@ mod tests {
         assert_eq!(s.get(0, "dresden", "berlin").unwrap().time, 130);
         assert!(s.get(1, "dresden", "berlin").is_none());
         assert!(s.get(0, "prague", "wien").is_none());
+    }
+
+    #[test]
+    fn finds_fastest_route() {
+        let db = r#"{"offer": {"type": "regular", "source": "bus_stop.city.a", "saved_targets": ["city.b", "city.d"], "targets_distances": ["10", "10"], "targets_times": ["60", "60"], "targets_ferry_times": ["0", "0"], "targets_base_times": ["50", "50"], "tight_schedule_rank": "0"}}
+{"offer": {"type": "regular", "source": "bus_stop.city.a", "saved_targets": ["city.c", "city.d"], "targets_distances": ["5", "5"], "targets_times": ["30", "200"], "targets_ferry_times": ["0", "180"], "targets_base_times": ["25", "190"], "tight_schedule_rank": "0"}}
+"#;
+        let s = Segments::parse(db).unwrap();
+        let cities = |r: Vec<Segment>| r.iter().map(|x| x.to.clone()).collect::<Vec<_>>();
+        assert_eq!(cities(s.fastest(0, "a", "d").unwrap()), vec!["b", "d"]);
+        assert_eq!(cities(s.fastest(0, "a", "c").unwrap()), vec!["c"]);
+        assert!(s.fastest(0, "d", "a").is_none());
+        assert!(s.fastest(0, "a", "a").is_none());
+        assert!(s.fastest(1, "a", "d").is_none());
+        assert_eq!(s.cities(0), vec!["a", "b", "c", "d"]);
     }
 
     #[test]

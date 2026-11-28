@@ -6,6 +6,8 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - Úseky (vzdálenost, čas, trajekt) jsou jen ty, které hra někdy nabídla se zvoleným stupněm náročného jízdního řádu (`tight_schedule_rank`), časy se podle něj liší. Stupně dalších dvou dovedností se do nabídky jen zapíšou.
 - Původní save zůstává beze změny, linka se zapíše do nové očíslované složky v `save/`. Ve hře ji vyber v „Načíst hru“, „Pokračovat“ načte autosave.
 - Hra musí být při zápisu zavřená a save v textovém formátu (`uset g_save_format "2"` v `config.cfg`).
+- Trasu jde skládat po úsecích, nebo zadat odkud a kam (nejrychlejší trasa podle času úseků včetně trajektů). Schematická mapa ukazuje trasu a město, na které najedeš myší.
+- Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`).
 - Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu) není součástí repa.
 
 ## Struktura
@@ -25,11 +27,22 @@ docker compose up
 
 Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR` na kopii.
 
+Uložené trasy se ve vývoji čtou a zapisují do stejného souboru jako v aplikaci (jinak `ROUTES_DIR`).
+
 Testy a kontrola Tauri části:
 
 ```sh
 docker compose run --rm server cargo test
 docker compose run --rm server cargo check -p virtualtruck-planner
+```
+
+## Mapa
+
+`src/map.json` (silnice a města) se generuje z výstupu parseru [TruckSim Maps](https://github.com/truckermudgeon/maps), který je ve virtualtruck-app (`tools/trucksim-maps`). Po aktualizaci hry nebo novém DLC:
+
+```sh
+npx parser -i "<instalace ETS2>" -o <složka>   # v tools/trucksim-maps, Node ≥ 24
+python3 tools/extract-map.py <složka>
 ```
 
 ## Build

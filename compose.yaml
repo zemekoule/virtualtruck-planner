@@ -17,7 +17,12 @@ x-dev: &dev
       source: ${LINES_DIR:-../linky}
       target: /data
       read_only: true
+    # Same file the macOS app uses, so routes saved during development stay available.
+    - type: bind
+      source: ${ROUTES_DIR:-${HOME}/Library/Application Support/virtualtruck-planner}
+      target: /routes
   environment:
+    PLANNER_ROUTES: /routes/routes.json
     PLANNER_ETS2_DIR: /ets2
     PLANNER_DB: /data/eut2.jsonl
 

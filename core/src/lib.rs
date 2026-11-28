@@ -1,4 +1,5 @@
 pub mod lines;
+pub mod routes;
 pub mod save;
 pub mod sii;
 
@@ -28,6 +29,34 @@ struct SegmentsArgs {
     db: PathBuf,
     city: String,
     tight_schedule: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RouteArgs {
+    db: PathBuf,
+    tight_schedule: u8,
+    cities: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FindArgs {
+    db: PathBuf,
+    tight_schedule: u8,
+    from: String,
+    to: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DbArgs {
+    db: PathBuf,
+    tight_schedule: u8,
+}
+
+fn routes_path() -> Result<PathBuf, String> {
+    routes::default_path().ok_or_else(|| "Není kam ukládat trasy.".to_string())
 }
 
 #[derive(Deserialize)]
@@ -73,6 +102,32 @@ impl Planner {
             "segments_from" => {
                 let a: SegmentsArgs = args(value)?;
                 self.with_db(&a.db, |db| Ok(json!(db.from(a.tight_schedule, &a.city))))
+            }
+            "db_cities" => {
+                let a: DbArgs = args(value)?;
+                self.with_db(&a.db, |db| Ok(json!(db.cities(a.tight_schedule))))
+            }
+            "route" => {
+                let a: RouteArgs = args(value)?;
+                self.with_db(&a.db, |db| Ok(json!(db.route(a.tight_schedule, &a.cities)?)))
+            }
+            "find_route" => {
+                let a: FindArgs = args(value)?;
+                self.with_db(&a.db, |db| {
+                    db.fastest(a.tight_schedule, &a.from, &a.to)
+                        .map(|r| json!(r))
+                        .ok_or_else(|| format!("Z {} do {} nevede v databázi žádná trasa.", a.from, a.to))
+                })
+            }
+            "list_routes" => Ok(json!(routes::list(&routes_path()?)?)),
+            "save_route" => {
+                routes::save(&routes_path()?, args(value)?)?;
+                Ok(Value::Null)
+            }
+            "delete_route" => {
+                let name = args::<Value>(value)?["name"].as_str().ok_or("Chybí name.")?.to_string();
+                routes::delete(&routes_path()?, &name)?;
+                Ok(Value::Null)
             }
             "write_line" => {
                 let a: WriteArgs = args(value)?;

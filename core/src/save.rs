@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 /// How long the inserted offer stays in the city before the game regenerates the slot.
 const HOLD_MINUTES: u64 = 3 * 24 * 60;
 
-#[derive(Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy)]
 #[serde(rename_all = "camelCase")]
 pub struct Ranks {
     pub tight_schedule: u8,

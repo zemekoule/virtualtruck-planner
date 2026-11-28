@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, OpenedSave, SaveEntry, Segment } from './api'
-import cityNames from './cities.json'
-
-const names = cityNames as Record<string, string>
-const cityName = (code: string) => names[code] ?? code
-const byName = (a: string, b: string) => cityName(a).localeCompare(cityName(b), 'cs')
+import { byName, cityLabel, cityName, countryName } from './cities'
+import RouteMap from './RouteMap'
 
 const clock = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`
 const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)
@@ -13,6 +10,8 @@ const STOP_MINUTES = 15
 
 type Paths = { ets2Dir: string; db: string }
 type Ranks = { tightSchedule: number; satisfactionDecrease: number; lowAcceleration: number }
+type SavedRoute = { name: string; cities: string[]; ranks: Ranks }
+type Mode = 'segments' | 'search'
 
 // Which skill each rank stands for is inferred from the names in skills.data; only the time effect of tight_schedule_rank is verified.
 const SKILLS: { key: keyof Ranks; label: string }[] = [
@@ -47,6 +46,13 @@ export default function App() {
   const [route, setRoute] = useState<Segment[]>([])
   const [start, setStart] = useState('')
   const [next, setNext] = useState<Segment[]>([])
+  const [mode, setMode] = useState<Mode>('segments')
+  const [target, setTarget] = useState('')
+  const [dbCities, setDbCities] = useState<string[]>([])
+  const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
+  const [selectedRoute, setSelectedRoute] = useState('')
+  const [routeSaved, setRouteSaved] = useState(false)
+  const [preview, setPreview] = useState('')
   const [departure, setDeparture] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -90,6 +96,19 @@ export default function App() {
       .finally(() => setBusy(false))
   }, [savePath])
 
+  useEffect(() => {
+    call<SavedRoute[]>('list_routes').then(setSavedRoutes).catch(fail)
+  }, [])
+
+  useEffect(() => {
+    if (mode !== 'search' || !paths?.db) return
+    call<string[]>('db_cities', { db: paths.db, tightSchedule: ranks.tightSchedule })
+      .then((list) => setDbCities(list.sort(byName)))
+      .catch(fail)
+  }, [mode, paths?.db, ranks.tightSchedule])
+
+  useEffect(() => setRouteSaved(false), [route, ranks, name])
+
   const last = route.length ? route[route.length - 1].to : start
   useEffect(() => {
     setNext([])
@@ -99,9 +118,7 @@ export default function App() {
       .catch(fail)
   }, [last, paths?.db, ranks.tightSchedule])
 
-  useEffect(() => {
-    setName(start && route.length ? `${cityName(start)} → ${cityName(route[route.length - 1].to)}` : '')
-  }, [start, route])
+  const lineName = name || (start && route.length ? `${cityName(start)} → ${cityName(route[route.length - 1].to)}` : '')
 
   const visited = new Set([start, ...route.map((s) => s.to)])
   const distance = route.reduce((sum, s) => sum + s.distance, 0)
@@ -111,27 +128,68 @@ export default function App() {
     return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null
   })()
 
-  async function write() {
-    if (!paths || departureMinutes === null) return
+  async function run(task: () => Promise<void>) {
     setError('')
     setBusy(true)
     try {
-      const res = await call<{ folder: string }>('write_line', {
-        save: savePath,
-        db: paths.db,
-        cities: [start, ...route.map((s) => s.to)],
-        departure: departureMinutes,
-        ranks,
-        name,
-      })
-      setWritten(res.folder)
-      setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))
+      await task()
     } catch (e) {
       fail(e)
     } finally {
       setBusy(false)
     }
   }
+
+  const findRoute = () =>
+    run(async () => {
+      setRoute(await call<Segment[]>('find_route', { db: paths!.db, tightSchedule: ranks.tightSchedule, from: start, to: target }))
+      setWritten('')
+    })
+
+  const loadRoute = () =>
+    run(async () => {
+      const saved = savedRoutes.find((r) => r.name === selectedRoute)
+      if (!saved || !opened) return
+      if (!opened.cities.includes(saved.cities[0])) {
+        throw `V tomto savu nemá ${cityName(saved.cities[0])} linku, kterou jde nahradit.`
+      }
+      const segments = await call<Segment[]>('route', { db: paths!.db, tightSchedule: saved.ranks.tightSchedule, cities: saved.cities })
+      setRanks(saved.ranks)
+      setStart(saved.cities[0])
+      setRoute(segments)
+      setWritten('')
+      setName(saved.name)
+    })
+
+  const saveRoute = () =>
+    run(async () => {
+      await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
+      setSavedRoutes(await call<SavedRoute[]>('list_routes'))
+      setSelectedRoute(lineName)
+      setRouteSaved(true)
+    })
+
+  const deleteRoute = () =>
+    run(async () => {
+      await call('delete_route', { name: selectedRoute })
+      setSavedRoutes(await call<SavedRoute[]>('list_routes'))
+      setSelectedRoute('')
+    })
+
+  const write = () =>
+    run(async () => {
+      if (!paths || departureMinutes === null) return
+      const res = await call<{ folder: string }>('write_line', {
+        save: savePath,
+        db: paths.db,
+        cities: [start, ...route.map((s) => s.to)],
+        departure: departureMinutes,
+        ranks,
+        name: lineName,
+      })
+      setWritten(res.folder)
+      setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))
+    })
 
   return (
     <main>
@@ -168,6 +226,35 @@ export default function App() {
       {opened && (
         <section>
           <h2>Trasa</h2>
+          {savedRoutes.length > 0 && (
+            <div className="row">
+              <label>
+                Uložená trasa
+                <select value={selectedRoute} onChange={(e) => setSelectedRoute(e.target.value)}>
+                  <option value="">Vyber trasu</option>
+                  {savedRoutes.map((r) => (
+                    <option key={r.name} value={r.name}>
+                      {r.name} ({r.cities.length - 1} úseků)
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button disabled={!selectedRoute || busy} onClick={loadRoute}>
+                Načíst
+              </button>
+              <button className="secondary" disabled={!selectedRoute || busy} onClick={deleteRoute}>
+                Smazat
+              </button>
+            </div>
+          )}
+          <div className="tabs">
+            <button className={mode === 'segments' ? '' : 'secondary'} onClick={() => setMode('segments')}>
+              Po úsecích
+            </button>
+            <button className={mode === 'search' ? '' : 'secondary'} onClick={() => setMode('search')}>
+              Odkud–kam
+            </button>
+          </div>
           <div className="skills">
             {SKILLS.map(({ key, label }) => (
               <label key={key}>
@@ -197,28 +284,51 @@ export default function App() {
               onChange={(e) => {
                 setStart(e.target.value)
                 setRoute([])
+                setName('')
                 setWritten('')
               }}
             >
               <option value="">Vyber město</option>
               {[...opened.cities].sort(byName).map((c) => (
                 <option key={c} value={c}>
-                  {cityName(c)}
+                  {cityLabel(c)}
                 </option>
               ))}
             </select>
           </label>
 
+          {mode === 'search' && start && (
+            <div className="row">
+              <label>
+                Kam
+                <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                  <option value="">Vyber město</option>
+                  {dbCities
+                    .filter((c) => c !== start)
+                    .map((c) => (
+                      <option key={c} value={c}>
+                        {cityLabel(c)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <button disabled={!target || busy} onClick={findRoute}>
+                Najít nejrychlejší trasu
+              </button>
+            </div>
+          )}
+
           {start && (
             <ol className="route">
-              <li>{cityName(start)}</li>
+              <li>{cityLabel(start)}</li>
               {route.map((s) => (
                 <li key={s.to}>
-                  {cityName(s.to)} <span className="muted">{s.distance} km, {duration(s.time)}{s.ferry_time ? `, trajekt ${duration(s.ferry_time)}` : ''}</span>
+                  {cityLabel(s.to)} <span className="muted">{s.distance} km, {duration(s.time)}{s.ferry_time ? `, trajekt ${duration(s.ferry_time)}` : ''}</span>
                 </li>
               ))}
             </ol>
           )}
+          {start && <RouteMap cities={[start, ...route.map((s) => s.to)]} preview={preview || (mode === 'search' ? target : '')} />}
           {route.length > 0 && (
             <button className="secondary" onClick={() => setRoute(route.slice(0, -1))}>
               Odebrat poslední zastávku
@@ -227,13 +337,24 @@ export default function App() {
 
           {start && (
             <>
-              <h3>Další zastávka z {cityName(last)}</h3>
+              <h3>{mode === 'search' ? 'Přidat zastávku' : 'Další zastávka'} z {cityName(last)}</h3>
               {next.length === 0 && <p className="muted">Z tohoto města nevede v databázi žádný úsek.</p>}
               <div className="options">
                 {next.map((s) => (
-                  <button key={s.to} disabled={visited.has(s.to)} onClick={() => setRoute([...route, s])}>
+                  <button
+                    key={s.to}
+                    disabled={visited.has(s.to)}
+                    onMouseEnter={() => setPreview(s.to)}
+                    onMouseLeave={() => setPreview('')}
+                    onClick={() => {
+                      setRoute([...route, s])
+                      setPreview('')
+                    }}
+                  >
                     {cityName(s.to)}
-                    <span>{s.distance} km · {duration(s.time)}</span>
+                    <span>
+                      {countryName(s.to)} · {s.distance} km · {duration(s.time)}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -253,13 +374,19 @@ export default function App() {
             <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
           </label>
           <label>
-            Název savu
-            <input value={name} onChange={(e) => setName(e.target.value)} />
+            Název (savu i uložené trasy)
+            <input value={lineName} onChange={(e) => setName(e.target.value)} />
           </label>
           <p className="muted">Hra musí být zavřená. Původní save zůstane beze změny, linka se zapíše do nového očíslovaného savu.</p>
-          <button disabled={busy || departureMinutes === null} onClick={write}>
-            Zapsat linku
-          </button>
+          <div className="row">
+            <button disabled={busy || departureMinutes === null} onClick={write}>
+              Zapsat linku
+            </button>
+            <button className="secondary" disabled={busy || !lineName} onClick={saveRoute}>
+              Uložit trasu
+            </button>
+          </div>
+          {routeSaved && <p className="ok">Trasa „{lineName}“ je uložená.</p>}
           {written && (
             <p className="ok">
               Zapsáno do save/{written}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave).
