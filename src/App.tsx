@@ -12,6 +12,15 @@ const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 6
 const STOP_MINUTES = 15
 
 type Paths = { ets2Dir: string; db: string }
+type Ranks = { tightSchedule: number; satisfactionDecrease: number; lowAcceleration: number }
+
+// Which skill each rank stands for is inferred from the names in skills.data; only the time effect of tight_schedule_rank is verified.
+const SKILLS: { key: keyof Ranks; label: string }[] = [
+  { key: 'tightSchedule', label: 'Náročné jízdní řády (kratší časy)' },
+  { key: 'satisfactionDecrease', label: 'Prémiové služby' },
+  { key: 'lowAcceleration', label: 'Pohodlná jízda' },
+]
+const LEVELS = ['bez dovednosti', 'mírné', 'náročné', 'obtížné']
 
 function loadPaths(): Paths | null {
   try {
@@ -34,6 +43,7 @@ export default function App() {
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
   const [opened, setOpened] = useState<OpenedSave | null>(null)
+  const [ranks, setRanks] = useState<Ranks>({ tightSchedule: 0, satisfactionDecrease: 0, lowAcceleration: 0 })
   const [route, setRoute] = useState<Segment[]>([])
   const [start, setStart] = useState('')
   const [next, setNext] = useState<Segment[]>([])
@@ -84,10 +94,10 @@ export default function App() {
   useEffect(() => {
     setNext([])
     if (!last || !paths?.db) return
-    call<Segment[]>('segments_from', { db: paths.db, city: last })
+    call<Segment[]>('segments_from', { db: paths.db, city: last, tightSchedule: ranks.tightSchedule })
       .then((list) => setNext(list.sort((a, b) => byName(a.to, b.to))))
       .catch(fail)
-  }, [last, paths?.db])
+  }, [last, paths?.db, ranks.tightSchedule])
 
   useEffect(() => {
     setName(start && route.length ? `${cityName(start)} → ${cityName(route[route.length - 1].to)}` : '')
@@ -111,6 +121,7 @@ export default function App() {
         db: paths.db,
         cities: [start, ...route.map((s) => s.to)],
         departure: departureMinutes,
+        ranks,
         name,
       })
       setWritten(res.folder)
@@ -157,6 +168,28 @@ export default function App() {
       {opened && (
         <section>
           <h2>Trasa</h2>
+          <div className="skills">
+            {SKILLS.map(({ key, label }) => (
+              <label key={key}>
+                {label}
+                <select
+                  value={ranks[key]}
+                  onChange={(e) => {
+                    setRanks({ ...ranks, [key]: +e.target.value })
+                    // Segment times differ per tight schedule level, the route has to be built again.
+                    if (key === 'tightSchedule') setRoute([])
+                    setWritten('')
+                  }}
+                >
+                  {LEVELS.map((level, i) => (
+                    <option key={i} value={i}>
+                      {i} – {level}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          </div>
           <label>
             Odkud
             <select

@@ -27,6 +27,7 @@ struct SaveArgs {
 struct SegmentsArgs {
     db: PathBuf,
     city: String,
+    tight_schedule: u8,
 }
 
 #[derive(Deserialize)]
@@ -36,6 +37,7 @@ struct WriteArgs {
     db: PathBuf,
     cities: Vec<String>,
     departure: u32,
+    ranks: save::Ranks,
     name: String,
 }
 
@@ -70,12 +72,12 @@ impl Planner {
             }
             "segments_from" => {
                 let a: SegmentsArgs = args(value)?;
-                self.with_db(&a.db, |db| Ok(json!(db.from(&a.city))))
+                self.with_db(&a.db, |db| Ok(json!(db.from(a.tight_schedule, &a.city))))
             }
             "write_line" => {
                 let a: WriteArgs = args(value)?;
-                let route = self.with_db(&a.db, |db| db.route(&a.cities))?;
-                let text = save::open(&a.save)?.with_line(&route, a.departure)?;
+                let route = self.with_db(&a.db, |db| db.route(a.ranks.tight_schedule, &a.cities))?;
+                let text = save::open(&a.save)?.with_line(&route, a.departure, a.ranks)?;
                 let written = save::write_new(&a.save, &text, &a.name)?;
                 Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
             }

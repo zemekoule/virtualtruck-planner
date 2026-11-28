@@ -3,7 +3,7 @@
 Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá vlastní linku město po městě a zapíše ji do nového savu jako nabídku linky ve výchozím městě.
 
 - Linka nahradí jednu pravidelnou nabídku (`line_offer_data`, typ `regular`) ve výchozím městě a vydrží v nabídce 3 herní dny.
-- Úseky (vzdálenost, čas, trajekt) jsou jen ty, které hra někdy nabídla, s `tight_schedule_rank` 0.
+- Úseky (vzdálenost, čas, trajekt) jsou jen ty, které hra někdy nabídla se zvoleným stupněm náročného jízdního řádu (`tight_schedule_rank`), časy se podle něj liší. Stupně dalších dvou dovedností se do nabídky jen zapíšou.
 - Původní save zůstává beze změny, linka se zapíše do nové očíslované složky v `save/`. Ve hře ji vyber v „Načíst hru“, „Pokračovat“ načte autosave.
 - Hra musí být při zápisu zavřená a save v textovém formátu (`uset g_save_format "2"` v `config.cfg`).
 - Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu) není součástí repa.

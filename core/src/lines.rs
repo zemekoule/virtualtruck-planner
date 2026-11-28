@@ -30,10 +30,9 @@ struct Offer {
     tight_schedule_rank: String,
 }
 
-/// City → next city. Only offers with `tight_schedule_rank` 0, because `targets_times` depends on it
-/// and inserted lines are always written with rank 0.
+/// `tight_schedule_rank` → city → next city; `targets_times` depends on the rank, nothing else does.
 #[derive(Default)]
-pub struct Segments(BTreeMap<String, BTreeMap<String, Segment>>);
+pub struct Segments(BTreeMap<u8, BTreeMap<String, BTreeMap<String, Segment>>>);
 
 fn city(code: &str) -> &str {
     code.trim_start_matches("bus_stop.").trim_start_matches("city.")
@@ -49,7 +48,8 @@ impl Segments {
         for (n, line) in jsonl.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
             let row: Row = serde_json::from_str(line).map_err(|e| format!("Databáze linek, řádek {}: {e}", n + 1))?;
             let o = row.offer;
-            if o.kind != "regular" || o.tight_schedule_rank != "0" {
+            let Ok(rank) = o.tight_schedule_rank.parse::<u8>() else { continue };
+            if o.kind != "regular" {
                 continue;
             }
             let mut from = city(&o.source).to_string();
@@ -66,7 +66,7 @@ impl Segments {
                     })
                 })();
                 let Some(segment) = parsed else { break };
-                segments.0.entry(from.clone()).or_default().insert(to.clone(), segment);
+                segments.0.entry(rank).or_default().entry(from.clone()).or_default().insert(to.clone(), segment);
                 from = to;
             }
         }
@@ -78,21 +78,25 @@ impl Segments {
         Self::parse(&text)
     }
 
-    pub fn from(&self, city: &str) -> Vec<Segment> {
-        self.0.get(city).map(|m| m.values().cloned().collect()).unwrap_or_default()
+    pub fn from(&self, rank: u8, city: &str) -> Vec<Segment> {
+        self.0.get(&rank).and_then(|r| r.get(city)).map(|m| m.values().cloned().collect()).unwrap_or_default()
     }
 
-    pub fn get(&self, from: &str, to: &str) -> Option<&Segment> {
-        self.0.get(from)?.get(to)
+    pub fn get(&self, rank: u8, from: &str, to: &str) -> Option<&Segment> {
+        self.0.get(&rank)?.get(from)?.get(to)
     }
 
-    pub fn route(&self, cities: &[String]) -> Result<Vec<Segment>, String> {
+    pub fn route(&self, rank: u8, cities: &[String]) -> Result<Vec<Segment>, String> {
         if cities.len() < 2 {
             return Err("Trasa potřebuje aspoň dvě města.".into());
         }
         cities
             .windows(2)
-            .map(|w| self.get(&w[0], &w[1]).cloned().ok_or_else(|| format!("Úsek {} → {} v databázi není.", w[0], w[1])))
+            .map(|w| {
+                self.get(rank, &w[0], &w[1])
+                    .cloned()
+                    .ok_or_else(|| format!("Úsek {} → {} s náročností jízdního řádu {rank} v databázi není.", w[0], w[1]))
+            })
             .collect()
     }
 }
@@ -107,22 +111,25 @@ mod tests {
 "#;
 
     #[test]
-    fn splits_offers_into_rank_zero_segments() {
+    fn splits_regular_offers_into_segments_per_rank() {
         let s = Segments::parse(DB).unwrap();
         assert_eq!(
-            s.from("prague"),
+            s.from(0, "prague"),
             vec![Segment { from: "prague".into(), to: "dresden".into(), distance: 150, time: 100, base_time: 90, ferry_time: 0 }]
         );
-        assert_eq!(s.get("dresden", "berlin").unwrap().time, 130);
-        assert!(s.get("prague", "wien").is_none());
+        assert_eq!(s.get(1, "prague", "dresden").unwrap().time, 95);
+        assert_eq!(s.get(0, "dresden", "berlin").unwrap().time, 130);
+        assert!(s.get(1, "dresden", "berlin").is_none());
+        assert!(s.get(0, "prague", "wien").is_none());
     }
 
     #[test]
     fn route_needs_known_segments() {
         let s = Segments::parse(DB).unwrap();
-        let ok = s.route(&["prague".into(), "dresden".into(), "berlin".into()]).unwrap();
+        let ok = s.route(0, &["prague".into(), "dresden".into(), "berlin".into()]).unwrap();
         assert_eq!(ok.iter().map(|x| x.distance).sum::<u32>(), 340);
-        assert!(s.route(&["prague".into(), "berlin".into()]).unwrap_err().contains("prague → berlin"));
-        assert!(s.route(&["prague".into()]).is_err());
+        assert!(s.route(1, &["prague".into(), "dresden".into(), "berlin".into()]).unwrap_err().contains("dresden → berlin"));
+        assert!(s.route(0, &["prague".into(), "berlin".into()]).unwrap_err().contains("prague → berlin"));
+        assert!(s.route(0, &["prague".into()]).is_err());
     }
 }

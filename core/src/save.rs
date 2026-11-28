@@ -1,13 +1,21 @@
 use crate::lines::Segment;
 use crate::sii;
 use regex::Regex;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// How long the inserted offer stays in the city before the game regenerates the slot.
 const HOLD_MINUTES: u64 = 3 * 24 * 60;
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+pub struct Ranks {
+    pub tight_schedule: u8,
+    pub satisfaction_decrease: u8,
+    pub low_acceleration: u8,
+}
 
 struct Slot {
     index: usize,
@@ -59,10 +67,13 @@ impl Save {
         self.slots.keys().cloned().collect()
     }
 
-    pub fn with_line(&self, route: &[Segment], departure: u32) -> Result<String, String> {
+    pub fn with_line(&self, route: &[Segment], departure: u32, ranks: Ranks) -> Result<String, String> {
         let source = &route.first().ok_or("Prázdná trasa.")?.from;
         if departure >= 24 * 60 {
             return Err("Odjezd musí být mezi 0:00 a 23:59.".into());
+        }
+        if [ranks.tight_schedule, ranks.satisfaction_decrease, ranks.low_acceleration].iter().any(|r| *r > 3) {
+            return Err("Stupeň dovednosti musí být 0–3.".into());
         }
         let slot = self.slots.get(source).ok_or_else(|| format!("Ve městě {source} není linka, kterou jde nahradit."))?;
         let until = self.game_time + HOLD_MINUTES;
@@ -74,7 +85,7 @@ impl Save {
             .captures(block.get(1).unwrap().as_str())
             .map(|c| c[1].to_string())
             .ok_or("Nabídce linky chybí bus_name.")?;
-        let body = offer_body(source, route, departure, &bus_name, until);
+        let body = offer_body(source, route, departure, &bus_name, until, ranks);
         let range = block.get(1).unwrap().range();
         let mut text = format!("{}{}{}", &self.text[..range.start], body, &self.text[range.end..]);
 
@@ -90,7 +101,7 @@ impl Save {
     }
 }
 
-fn offer_body(source: &str, route: &[Segment], departure: u32, bus_name: &str, until: u64) -> String {
+fn offer_body(source: &str, route: &[Segment], departure: u32, bus_name: &str, until: u64, ranks: Ranks) -> String {
     let mut out = format!(" type: regular\n source: bus_stop.city.{source}\n");
     let mut array = |key: &str, values: Vec<String>| {
         out += &format!(" {key}: {}\n", values.len());
@@ -105,7 +116,8 @@ fn offer_body(source: &str, route: &[Segment], departure: u32, bus_name: &str, u
     array("targets_base_times", route.iter().map(|s| s.base_time.to_string()).collect());
     out += &format!(
         " departure_time_of_day: {departure}\n bus_name: {bus_name}\n expiration_time: {until}\n \
-         tight_schedule_rank: 0\n satisfaction_decrease_rank: 0\n low_acceleration_rank: 0\n"
+         tight_schedule_rank: {}\n satisfaction_decrease_rank: {}\n low_acceleration_rank: {}\n",
+        ranks.tight_schedule, ranks.satisfaction_decrease, ranks.low_acceleration
     );
     out
 }
@@ -262,6 +274,8 @@ economy_event_queue : _nameless.q {
 }
 ";
 
+    const RANKS: Ranks = Ranks { tight_schedule: 1, satisfaction_decrease: 2, low_acceleration: 3 };
+
     fn segment(from: &str, to: &str, distance: u32, time: u32) -> Segment {
         Segment { from: from.into(), to: to.into(), distance, time, base_time: time - 10, ferry_time: 0 }
     }
@@ -278,7 +292,7 @@ economy_event_queue : _nameless.q {
     fn writes_line_into_regular_slot() {
         let save = Save::parse(SAVE.into()).unwrap();
         let route = [segment("poznan", "wroclaw", 180, 190), segment("wroclaw", "prague", 280, 200)];
-        let text = save.with_line(&route, 660).unwrap();
+        let text = save.with_line(&route, 660, RANKS).unwrap();
         let until = 2580990 + HOLD_MINUTES;
         let expected = format!(
             "line_offer_data : _nameless.b {{
@@ -302,9 +316,9 @@ economy_event_queue : _nameless.q {
  departure_time_of_day: 660
  bus_name: man_lions
  expiration_time: {until}
- tight_schedule_rank: 0
- satisfaction_decrease_rank: 0
- low_acceleration_rank: 0
+ tight_schedule_rank: 1
+ satisfaction_decrease_rank: 2
+ low_acceleration_rank: 3
 }}"
         );
         assert!(text.contains(&expected), "{text}");
@@ -314,10 +328,12 @@ economy_event_queue : _nameless.q {
     }
 
     #[test]
-    fn rejects_unknown_city_and_bad_departure() {
+    fn rejects_unknown_city_bad_departure_and_rank() {
         let save = Save::parse(SAVE.into()).unwrap();
-        assert!(save.with_line(&[segment("wroclaw", "prague", 280, 200)], 600).is_err());
-        assert!(save.with_line(&[segment("poznan", "wroclaw", 180, 190)], 1440).is_err());
+        let ok = [segment("poznan", "wroclaw", 180, 190)];
+        assert!(save.with_line(&[segment("wroclaw", "prague", 280, 200)], 600, RANKS).is_err());
+        assert!(save.with_line(&ok, 1440, RANKS).is_err());
+        assert!(save.with_line(&ok, 600, Ranks { low_acceleration: 4, ..RANKS }).is_err());
     }
 
     #[test]
