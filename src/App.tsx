@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { call, OpenedSave, SaveEntry, Segment } from './api'
-import { byName, cityLabel, cityName, countryName } from './cities'
+import { byName, cityName, countryName } from './cities'
 import RouteMap from './RouteMap'
+import Select, { Option } from './Select'
 
 const clock = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`
 const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)
@@ -61,6 +62,7 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('planner')
   const [editSkills, setEditSkills] = useState(false)
   const [writeOpen, setWriteOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState('')
 
   const fail = (e: unknown) => setError(String(e))
 
@@ -210,6 +212,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', close)
   }, [writeOpen])
 
+  const cityOption = (c: string): Option => ({ value: c, label: cityName(c), hint: countryName(c) })
+  const levelOptions: Option[] = LEVELS.map((level, i) => ({ value: String(i), label: `${i} – ${level}` }))
+
   const chooseStart = (city: string) => {
     setStart(city)
     setRoute([])
@@ -241,14 +246,15 @@ export default function App() {
         </nav>
         <label className="save">
           <span>Save</span>
-          <select value={savePath} onChange={(e) => setSavePath(e.target.value)}>
-            {saves.map((s) => (
-              <option key={s.path} value={s.path}>
-                {s.folder}
-                {s.name ? ` – ${s.name}` : ''} ({new Date(s.modified * 1000).toLocaleString('cs')})
-              </option>
-            ))}
-          </select>
+          <Select
+            value={savePath}
+            onChange={setSavePath}
+            options={saves.map((s) => ({
+              value: s.path,
+              label: s.folder + (s.name ? ` – ${s.name}` : ''),
+              hint: new Date(s.modified * 1000).toLocaleString('cs'),
+            }))}
+          />
         </label>
       </header>
 
@@ -295,13 +301,7 @@ export default function App() {
                       {SKILLS.map(({ key, label }) => (
                         <label key={key}>
                           {label}
-                          <select value={ranks[key]} onChange={(e) => setRank(key, +e.target.value)}>
-                            {LEVELS.map((level, i) => (
-                              <option key={i} value={i}>
-                                {i} – {level}
-                              </option>
-                            ))}
-                          </select>
+                          <Select value={String(ranks[key])} options={levelOptions} onChange={(v) => setRank(key, +v)} />
                         </label>
                       ))}
                       <p className="muted small">Změna jízdních řádů smaže trasu, časy úseků se liší.</p>
@@ -310,30 +310,24 @@ export default function App() {
 
                   <label>
                     Odkud
-                    <select value={start} onChange={(e) => chooseStart(e.target.value)}>
-                      <option value="">Vyber město</option>
-                      {[...opened.cities].sort(byName).map((c) => (
-                        <option key={c} value={c}>
-                          {cityLabel(c)}
-                        </option>
-                      ))}
-                    </select>
+                    <Select
+                      value={start}
+                      onChange={chooseStart}
+                      placeholder="Vyber město"
+                      options={[...opened.cities].sort(byName).map(cityOption)}
+                    />
                   </label>
 
                   {mode === 'search' && start && (
                     <div className="search">
                       <label>
                         Kam
-                        <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                          <option value="">Vyber město</option>
-                          {dbCities
-                            .filter((c) => c !== start)
-                            .map((c) => (
-                              <option key={c} value={c}>
-                                {cityLabel(c)}
-                              </option>
-                            ))}
-                        </select>
+                        <Select
+                          value={target}
+                          onChange={setTarget}
+                          placeholder="Vyber město"
+                          options={dbCities.filter((c) => c !== start).map(cityOption)}
+                        />
                       </label>
                       <button disabled={!target || busy} onClick={findRoute}>
                         Najít nejrychlejší trasu
@@ -449,9 +443,28 @@ export default function App() {
                 <button disabled={busy || !opened} onClick={() => loadRoute(r)}>
                   Načíst
                 </button>
-                <button className="secondary" disabled={busy} onClick={() => deleteRoute(r.name)}>
-                  Smazat
-                </button>
+                {confirmDelete === r.name ? (
+                  <>
+                    <span className="confirm">Opravdu smazat?</span>
+                    <button
+                      className="danger"
+                      disabled={busy}
+                      onClick={() => {
+                        deleteRoute(r.name)
+                        setConfirmDelete('')
+                      }}
+                    >
+                      Smazat
+                    </button>
+                    <button className="secondary" onClick={() => setConfirmDelete('')}>
+                      Ne
+                    </button>
+                  </>
+                ) : (
+                  <button className="secondary" disabled={busy} onClick={() => setConfirmDelete(r.name)}>
+                    Smazat
+                  </button>
+                )}
               </div>
             </div>
           ))}

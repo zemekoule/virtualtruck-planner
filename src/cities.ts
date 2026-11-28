@@ -21,9 +21,4 @@ export function countryName(code: string): string {
   return ISO[country] ? (regions.of(ISO[country]) ?? country) : country
 }
 
-export function cityLabel(code: string): string {
-  const country = countryName(code)
-  return country ? `${cityName(code)} (${country})` : cityName(code)
-}
-
 export const byName = (a: string, b: string) => cityName(a).localeCompare(cityName(b), 'cs')
