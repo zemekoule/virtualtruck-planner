@@ -1,0 +1,40 @@
+name: virtualtruck-planner
+
+x-dev: &dev
+  build: .
+  image: virtualtruck-planner-dev
+  pull_policy: build
+  volumes:
+    - .:/app
+    - target:/app/target
+    - cargo:/usr/local/cargo/registry
+    # Linux builds of the native packages, the host node_modules are for macOS.
+    - node_modules:/app/node_modules
+    - type: bind
+      source: ${ETS2_DIR:-${HOME}/Library/Application Support/Euro Truck Simulator 2}
+      target: /ets2
+    - type: bind
+      source: ${LINES_DIR:-../linky}
+      target: /data
+      read_only: true
+  environment:
+    PLANNER_ETS2_DIR: /ets2
+    PLANNER_DB: /data/eut2.jsonl
+
+services:
+  server:
+    <<: *dev
+    command: cargo run -p dev-server
+
+  web:
+    <<: *dev
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "5190:5173"
+    depends_on:
+      - server
+
+volumes:
+  target:
+  cargo:
+  node_modules:

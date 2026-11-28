@@ -1,0 +1,96 @@
+pub mod lines;
+pub mod save;
+pub mod sii;
+
+use lines::Segments;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::SystemTime;
+
+/// Commands shared by the Tauri app and the dev server. The save is read again on every command,
+/// the game may have rewritten it in the meantime.
+#[derive(Default)]
+pub struct Planner {
+    db: Mutex<Option<(PathBuf, SystemTime, Segments)>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveArgs {
+    save: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SegmentsArgs {
+    db: PathBuf,
+    city: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WriteArgs {
+    save: PathBuf,
+    db: PathBuf,
+    cities: Vec<String>,
+    departure: u32,
+    name: String,
+}
+
+fn args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, String> {
+    serde_json::from_value(value).map_err(|e| format!("Neplatné parametry: {e}"))
+}
+
+pub fn default_paths() -> Value {
+    let ets2 = std::env::var("PLANNER_ETS2_DIR").map(PathBuf::from).ok().or_else(|| {
+        if cfg!(target_os = "macos") {
+            dirs::data_dir()
+        } else {
+            dirs::document_dir()
+        }
+        .map(|d| d.join("Euro Truck Simulator 2"))
+    });
+    json!({ "ets2Dir": ets2, "db": std::env::var("PLANNER_DB").ok() })
+}
+
+impl Planner {
+    pub fn call(&self, cmd: &str, value: Value) -> Result<Value, String> {
+        match cmd {
+            "default_paths" => Ok(default_paths()),
+            "list_saves" => {
+                let dir: PathBuf = args::<Value>(value)?["ets2Dir"].as_str().ok_or("Chybí ets2Dir.")?.into();
+                Ok(json!(save::list(&dir)))
+            }
+            "open_save" => {
+                let a: SaveArgs = args(value)?;
+                let s = save::open(&a.save)?;
+                Ok(json!({ "gameTime": s.game_time, "cities": s.cities() }))
+            }
+            "segments_from" => {
+                let a: SegmentsArgs = args(value)?;
+                self.with_db(&a.db, |db| Ok(json!(db.from(&a.city))))
+            }
+            "write_line" => {
+                let a: WriteArgs = args(value)?;
+                let route = self.with_db(&a.db, |db| db.route(&a.cities))?;
+                let text = save::open(&a.save)?.with_line(&route, a.departure)?;
+                let written = save::write_new(&a.save, &text, &a.name)?;
+                Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
+            }
+            _ => Err(format!("Neznámý příkaz {cmd}.")),
+        }
+    }
+
+    fn with_db<T>(&self, path: &Path, f: impl FnOnce(&Segments) -> Result<T, String>) -> Result<T, String> {
+        let modified = std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .map_err(|e| format!("Databázi linek {} nejde přečíst: {e}", path.display()))?;
+        let mut cached = self.db.lock().unwrap();
+        if cached.as_ref().is_none_or(|(p, t, _)| p != path || *t != modified) {
+            *cached = Some((path.to_path_buf(), modified, Segments::load(path)?));
+        }
+        f(&cached.as_ref().unwrap().2)
+    }
+}
