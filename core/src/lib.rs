@@ -1,3 +1,4 @@
+pub mod collect;
 pub mod lines;
 pub mod routes;
 pub mod save;
@@ -21,6 +22,14 @@ pub struct Planner {
 #[serde(rename_all = "camelCase")]
 struct SaveArgs {
     save: PathBuf,
+}
+
+/// `save` is any save of the profile; every save next to it is read.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateArgs {
+    save: PathBuf,
+    db: PathBuf,
 }
 
 #[derive(Deserialize)]
@@ -118,6 +127,16 @@ impl Planner {
                         .map(|r| json!(r))
                         .ok_or_else(|| format!("Z {} do {} nevede v databázi žádná trasa.", a.from, a.to))
                 })
+            }
+            "update_db" => {
+                let a: UpdateArgs = args(value)?;
+                let saves_dir = a.save.parent().ok_or("Neplatná složka savu.")?;
+                let saves: Vec<PathBuf> = std::fs::read_dir(saves_dir)
+                    .map_err(|e| format!("{} nejde přečíst: {e}", saves_dir.display()))?
+                    .flatten()
+                    .map(|e| e.path())
+                    .collect();
+                Ok(json!(collect::collect(&a.db, &saves)?))
             }
             "list_routes" => Ok(json!(routes::list(&routes_path()?)?)),
             "save_route" => {

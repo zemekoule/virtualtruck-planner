@@ -8,7 +8,7 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - Hra musí být při zápisu zavřená a save v textovém formátu (`uset g_save_format "2"` v `config.cfg`).
 - Trasu jde skládat po úsecích, nebo zadat odkud a kam (nejrychlejší trasa podle času úseků včetně trajektů). Schematická mapa ukazuje trasu a město, na které najedeš myší.
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`).
-- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu) není součástí repa.
+- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy v binárním formátu přeskočí).
 
 ## Struktura
 

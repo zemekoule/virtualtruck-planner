@@ -52,6 +52,7 @@ export default function App() {
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [selectedRoute, setSelectedRoute] = useState('')
   const [preview, setPreview] = useState('')
+  const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
   const [departure, setDeparture] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState('')
@@ -145,6 +146,12 @@ export default function App() {
     }
   }
 
+  const updateDb = () =>
+    run(async () => {
+      setDbUpdate(null)
+      setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+    })
+
   const findRoute = () =>
     run(async () => {
       setRoute(await call<Segment[]>('find_route', { db: paths!.db, tightSchedule: ranks.tightSchedule, from: start, to: target }))
@@ -220,6 +227,18 @@ export default function App() {
             ))}
           </select>
         </label>
+        <div className="row">
+          <button className="secondary" disabled={busy || !savePath || !paths?.db} onClick={updateDb}>
+            Aktualizovat databázi linek
+          </button>
+          <span className="muted">načte nové nabídky ze všech savů profilu</span>
+        </div>
+        {dbUpdate && (
+          <p className="ok">
+            Přidáno {dbUpdate.added} nových nabídek, v databázi je jich {dbUpdate.total}. Prošlo {dbUpdate.saves} savů
+            {dbUpdate.binary ? `, ${dbUpdate.binary} v binárním formátu přeskočeno` : ''}.
+          </p>
+        )}
         {opened && (
           <p className="muted">
             Herní čas savu: den {Math.floor(opened.gameTime / 1440) + 1}, {clock(opened.gameTime % 1440)}

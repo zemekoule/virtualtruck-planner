@@ -16,7 +16,6 @@ x-dev: &dev
     - type: bind
       source: ${LINES_DIR:-../linky}
       target: /data
-      read_only: true
     # Same file the macOS app uses, so routes saved during development stay available.
     - type: bind
       source: ${ROUTES_DIR:-${HOME}/Library/Application Support/virtualtruck-planner}
@@ -29,7 +28,7 @@ x-dev: &dev
 services:
   server:
     <<: *dev
-    command: cargo run -p dev-server
+    command: cargo run --release -p dev-server
 
   web:
     <<: *dev
