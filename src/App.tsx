@@ -51,7 +51,6 @@ export default function App() {
   const [dbCities, setDbCities] = useState<string[]>([])
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [selectedRoute, setSelectedRoute] = useState('')
-  const [routeSaved, setRouteSaved] = useState(false)
   const [preview, setPreview] = useState('')
   const [departure, setDeparture] = useState('')
   const [name, setName] = useState('')
@@ -107,7 +106,6 @@ export default function App() {
       .catch(fail)
   }, [mode, paths?.db, ranks.tightSchedule])
 
-  useEffect(() => setRouteSaved(false), [route, ranks, name])
 
   const last = route.length ? route[route.length - 1].to : start
   useEffect(() => {
@@ -120,6 +118,13 @@ export default function App() {
 
   const lineName = name || (start && route.length ? `${cityName(start)} → ${cityName(route[route.length - 1].to)}` : '')
 
+  const cities = [start, ...route.map((s) => s.to)]
+  const routeSaved = savedRoutes.some(
+    (r) =>
+      r.name === lineName &&
+      r.cities.join() === cities.join() &&
+      SKILLS.every(({ key }) => r.ranks[key] === ranks[key]),
+  )
   const visited = new Set([start, ...route.map((s) => s.to)])
   const distance = route.reduce((sum, s) => sum + s.distance, 0)
   const driving = route.reduce((sum, s) => sum + s.time, 0) + Math.max(route.length - 1, 0) * STOP_MINUTES
@@ -166,7 +171,6 @@ export default function App() {
       await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
       setSelectedRoute(lineName)
-      setRouteSaved(true)
     })
 
   const deleteRoute = () =>
@@ -382,7 +386,7 @@ export default function App() {
             <button disabled={busy || departureMinutes === null} onClick={write}>
               Zapsat linku
             </button>
-            <button className="secondary" disabled={busy || !lineName} onClick={saveRoute}>
+            <button className="secondary" disabled={busy || !lineName || routeSaved} onClick={saveRoute}>
               Uložit trasu
             </button>
           </div>

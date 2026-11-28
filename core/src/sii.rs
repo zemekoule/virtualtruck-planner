@@ -53,6 +53,30 @@ pub fn quote(value: &str) -> String {
     out
 }
 
+/// Inverse of [`quote`] for the content between the quotes.
+pub fn unquote(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 1 < bytes.len() {
+            if bytes[i + 1] == b'x' {
+                if let Some(byte) = value.get(i + 2..i + 4).and_then(|h| u8::from_str_radix(h, 16).ok()) {
+                    out.push(byte);
+                    i += 4;
+                    continue;
+                }
+            }
+            out.push(bytes[i + 1]);
+            i += 2;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,5 +113,7 @@ mod tests {
     #[test]
     fn quotes_like_the_game() {
         assert_eq!(quote("Poznaň \"A\""), "\"Pozna\\xc5\\x88 \\\"A\\\"\"");
+        let inner = quote("Praha → Berlín \\ \"x\"");
+        assert_eq!(unquote(&inner[1..inner.len() - 1]), "Praha → Berlín \\ \"x\"");
     }
 }

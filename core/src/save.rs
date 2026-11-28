@@ -178,7 +178,7 @@ pub fn list(ets2_dir: &Path) -> Vec<SaveEntry> {
                 saves.push(SaveEntry {
                     profile: profile_name(&profile.file_name().to_string_lossy()),
                     folder: save.file_name().to_string_lossy().into_owned(),
-                    name: name_re.captures(&info).map(|c| c[1].to_string()).unwrap_or_default(),
+                    name: name_re.captures(&info).map(|c| sii::unquote(&c[1])).unwrap_or_default(),
                     game_time: time_re.captures(&info).and_then(|c| c[1].parse().ok()).unwrap_or(0),
                     modified: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
                     path,
