@@ -3,14 +3,13 @@ import { cityName } from './cities'
 
 type MapData = { roads: number[]; cities: Record<string, [number, number]> }
 
-const HEIGHT = 380
 // Smallest shown area in map units (10 game units), so a single city still has its surroundings around it.
 const MIN_SPAN = 2500
 
 export default function RouteMap({ cities, preview }: { cities: string[]; preview: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [data, setData] = useState<MapData | null>(null)
-  const [width, setWidth] = useState(0)
+  const [[width, height], setSize] = useState([0, 0])
 
   useEffect(() => {
     import('./map.json').then((m) => setData(m.default as unknown as MapData))
@@ -19,18 +18,18 @@ export default function RouteMap({ cities, preview }: { cities: string[]; previe
   useEffect(() => {
     const el = canvas.current
     if (!el) return
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth))
+    const observer = new ResizeObserver(() => setSize([el.clientWidth, el.clientHeight]))
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
 
   useEffect(() => {
     const el = canvas.current
-    if (!el || !data || !width) return
+    if (!el || !data || !width || !height) return
     const ctx = el.getContext('2d')!
     const dpr = window.devicePixelRatio || 1
     el.width = width * dpr
-    el.height = HEIGHT * dpr
+    el.height = height * dpr
     ctx.scale(dpr, dpr)
     const css = getComputedStyle(document.documentElement)
     const color = (name: string) => css.getPropertyValue(name).trim()
@@ -45,15 +44,15 @@ export default function RouteMap({ cities, preview }: { cities: string[]; previe
       maxX = Math.max(maxX, x)
       maxY = Math.max(maxY, y)
     }
-    const scale = Math.min(width / Math.max(maxX - minX, MIN_SPAN), HEIGHT / Math.max(maxY - minY, MIN_SPAN)) / 1.25
+    const scale = Math.min(width / Math.max(maxX - minX, MIN_SPAN), height / Math.max(maxY - minY, MIN_SPAN)) / 1.25
     const cx = (minX + maxX) / 2
     const cy = (minY + maxY) / 2
     const px = (x: number) => width / 2 + (x - cx) * scale
-    const py = (y: number) => HEIGHT / 2 + (y - cy) * scale
-    const visible = (x: number, y: number) => px(x) > -50 && px(x) < width + 50 && py(y) > -50 && py(y) < HEIGHT + 50
+    const py = (y: number) => height / 2 + (y - cy) * scale
+    const visible = (x: number, y: number) => px(x) > -50 && px(x) < width + 50 && py(y) > -50 && py(y) < height + 50
 
     ctx.fillStyle = color('--bg')
-    ctx.fillRect(0, 0, width, HEIGHT)
+    ctx.fillRect(0, 0, width, height)
 
     ctx.strokeStyle = color('--muted')
     ctx.globalAlpha = 0.45
@@ -107,7 +106,7 @@ export default function RouteMap({ cities, preview }: { cities: string[]; previe
     }
     route.forEach((c) => marker(c, color('--accent')))
     if (preview && at(preview)) marker(preview, color('--text'))
-  }, [data, width, cities, preview])
+  }, [data, width, height, cities, preview])
 
-  return <canvas ref={canvas} className="map" style={{ height: HEIGHT }} />
+  return <canvas ref={canvas} className="map" />
 }

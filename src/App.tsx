@@ -12,10 +12,11 @@ type Paths = { ets2Dir: string; db: string }
 type Ranks = { tightSchedule: number; satisfactionDecrease: number; lowAcceleration: number }
 type SavedRoute = { name: string; cities: string[]; ranks: Ranks }
 type Mode = 'segments' | 'search'
+type Tab = 'planner' | 'routes' | 'settings'
 
 // Which skill each rank stands for is inferred from the names in skills.data; only the time effect of tight_schedule_rank is verified.
 const SKILLS: { key: keyof Ranks; label: string }[] = [
-  { key: 'tightSchedule', label: 'Náročné jízdní řády (kratší časy)' },
+  { key: 'tightSchedule', label: 'Náročné jízdní řády' },
   { key: 'satisfactionDecrease', label: 'Prémiové služby' },
   { key: 'lowAcceleration', label: 'Pohodlná jízda' },
 ]
@@ -50,7 +51,6 @@ export default function App() {
   const [target, setTarget] = useState('')
   const [dbCities, setDbCities] = useState<string[]>([])
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
-  const [selectedRoute, setSelectedRoute] = useState('')
   const [preview, setPreview] = useState('')
   const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
   const [departure, setDeparture] = useState('')
@@ -58,6 +58,9 @@ export default function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState('')
+  const [tab, setTab] = useState<Tab>('planner')
+  const [editSkills, setEditSkills] = useState(false)
+  const [writeOpen, setWriteOpen] = useState(false)
 
   const fail = (e: unknown) => setError(String(e))
 
@@ -158,10 +161,9 @@ export default function App() {
       setWritten('')
     })
 
-  const loadRoute = () =>
+  const loadRoute = (saved: SavedRoute) =>
     run(async () => {
-      const saved = savedRoutes.find((r) => r.name === selectedRoute)
-      if (!saved || !opened) return
+      if (!opened) return
       if (!opened.cities.includes(saved.cities[0])) {
         throw `V tomto savu nemá ${cityName(saved.cities[0])} linku, kterou jde nahradit.`
       }
@@ -171,20 +173,19 @@ export default function App() {
       setRoute(segments)
       setWritten('')
       setName(saved.name)
+      setTab('planner')
     })
 
   const saveRoute = () =>
     run(async () => {
       await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
-      setSelectedRoute(lineName)
     })
 
-  const deleteRoute = () =>
+  const deleteRoute = (routeName: string) =>
     run(async () => {
-      await call('delete_route', { name: selectedRoute })
+      await call('delete_route', { name: routeName })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
-      setSelectedRoute('')
     })
 
   const write = () =>
@@ -202,224 +203,325 @@ export default function App() {
       setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))
     })
 
-  return (
-    <main>
-      <h1>Plánovač autobusových linek</h1>
+  useEffect(() => {
+    if (!writeOpen) return
+    const close = (e: KeyboardEvent) => e.key === 'Escape' && setWriteOpen(false)
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [writeOpen])
 
-      <section>
-        <h2>Soubory</h2>
-        <label>
-          Složka ETS2
-          <input value={paths?.ets2Dir ?? ''} onChange={(e) => setPaths({ db: paths?.db ?? '', ets2Dir: e.target.value })} />
-        </label>
-        <label>
-          Databáze linek
-          <input value={paths?.db ?? ''} onChange={(e) => setPaths({ ets2Dir: paths?.ets2Dir ?? '', db: e.target.value })} />
-        </label>
-        <label>
-          Save
+  const chooseStart = (city: string) => {
+    setStart(city)
+    setRoute([])
+    setName('')
+    setWritten('')
+  }
+
+  const setRank = (key: keyof Ranks, value: number) => {
+    setRanks({ ...ranks, [key]: value })
+    // Segment times differ per tight schedule level, the route has to be built again.
+    if (key === 'tightSchedule') setRoute([])
+    setWritten('')
+  }
+
+  return (
+    <div className="app">
+      <header className="top">
+        <h1>Plánovač linek</h1>
+        <nav className="tabs">
+          <button className={tab === 'planner' ? 'on' : ''} onClick={() => setTab('planner')}>
+            Plánovač
+          </button>
+          <button className={tab === 'routes' ? 'on' : ''} onClick={() => setTab('routes')}>
+            Uložené trasy ({savedRoutes.length})
+          </button>
+          <button className={tab === 'settings' ? 'on' : ''} onClick={() => setTab('settings')}>
+            Nastavení
+          </button>
+        </nav>
+        <label className="save">
+          <span>Save</span>
           <select value={savePath} onChange={(e) => setSavePath(e.target.value)}>
             {saves.map((s) => (
               <option key={s.path} value={s.path}>
-                {s.profile} / {s.folder}
+                {s.folder}
                 {s.name ? ` – ${s.name}` : ''} ({new Date(s.modified * 1000).toLocaleString('cs')})
               </option>
             ))}
           </select>
         </label>
-        <div className="row">
-          <button className="secondary" disabled={busy || !savePath || !paths?.db} onClick={updateDb}>
-            Aktualizovat databázi linek
+      </header>
+
+      {error && (
+        <div className="error-bar">
+          {error}
+          <button className="link" onClick={() => setError('')}>
+            ✕
           </button>
-          <span className="muted">načte nové nabídky ze všech savů profilu</span>
         </div>
-        {dbUpdate && (
-          <p className="ok">
-            Přidáno {dbUpdate.added} nových nabídek, v databázi je jich {dbUpdate.total}. Prošlo {dbUpdate.saves} savů
-            {dbUpdate.binary ? `, ${dbUpdate.binary} v binárním formátu přeskočeno` : ''}.
-          </p>
-        )}
-        {opened && (
-          <p className="muted">
-            Herní čas savu: den {Math.floor(opened.gameTime / 1440) + 1}, {clock(opened.gameTime % 1440)}
-          </p>
-        )}
-      </section>
+      )}
 
-      {opened && (
-        <section>
-          <h2>Trasa</h2>
-          {savedRoutes.length > 0 && (
-            <div className="row">
-              <label>
-                Uložená trasa
-                <select value={selectedRoute} onChange={(e) => setSelectedRoute(e.target.value)}>
-                  <option value="">Vyber trasu</option>
-                  {savedRoutes.map((r) => (
-                    <option key={r.name} value={r.name}>
-                      {r.name} ({r.cities.length - 1} úseků)
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button disabled={!selectedRoute || busy} onClick={loadRoute}>
-                Načíst
-              </button>
-              <button className="secondary" disabled={!selectedRoute || busy} onClick={deleteRoute}>
-                Smazat
-              </button>
-            </div>
-          )}
-          <div className="tabs">
-            <button className={mode === 'segments' ? '' : 'secondary'} onClick={() => setMode('segments')}>
-              Po úsecích
-            </button>
-            <button className={mode === 'search' ? '' : 'secondary'} onClick={() => setMode('search')}>
-              Odkud–kam
-            </button>
-          </div>
-          <div className="skills">
-            {SKILLS.map(({ key, label }) => (
-              <label key={key}>
-                {label}
-                <select
-                  value={ranks[key]}
-                  onChange={(e) => {
-                    setRanks({ ...ranks, [key]: +e.target.value })
-                    // Segment times differ per tight schedule level, the route has to be built again.
-                    if (key === 'tightSchedule') setRoute([])
-                    setWritten('')
-                  }}
-                >
-                  {LEVELS.map((level, i) => (
-                    <option key={i} value={i}>
-                      {i} – {level}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ))}
-          </div>
-          <label>
-            Odkud
-            <select
-              value={start}
-              onChange={(e) => {
-                setStart(e.target.value)
-                setRoute([])
-                setName('')
-                setWritten('')
-              }}
-            >
-              <option value="">Vyber město</option>
-              {[...opened.cities].sort(byName).map((c) => (
-                <option key={c} value={c}>
-                  {cityLabel(c)}
-                </option>
-              ))}
-            </select>
-          </label>
+      {tab === 'planner' && (
+        <div className="work">
+          <aside className="panel">
+            <div className="scroll">
+              {!opened && <p className="muted">{busy ? 'Načítám save…' : 'Vyber save nahoře.'}</p>}
+              {opened && (
+                <>
+                  <p className="muted small">
+                    Herní čas savu: den {Math.floor(opened.gameTime / 1440) + 1}, {clock(opened.gameTime % 1440)}
+                  </p>
+                  <div className="segmented">
+                    <button className={mode === 'segments' ? 'on' : ''} onClick={() => setMode('segments')}>
+                      Po úsecích
+                    </button>
+                    <button className={mode === 'search' ? 'on' : ''} onClick={() => setMode('search')}>
+                      Odkud–kam
+                    </button>
+                  </div>
 
-          {mode === 'search' && start && (
-            <div className="row">
-              <label>
-                Kam
-                <select value={target} onChange={(e) => setTarget(e.target.value)}>
-                  <option value="">Vyber město</option>
-                  {dbCities
-                    .filter((c) => c !== start)
-                    .map((c) => (
-                      <option key={c} value={c}>
-                        {cityLabel(c)}
-                      </option>
+                  <div className="chips">
+                    {SKILLS.map(({ key, label }) => (
+                      <span key={key} className={ranks[key] ? 'chip set' : 'chip'}>
+                        {label}: {ranks[key]}
+                      </span>
                     ))}
-                </select>
-              </label>
-              <button disabled={!target || busy} onClick={findRoute}>
-                Najít nejrychlejší trasu
-              </button>
+                    <button className="link" onClick={() => setEditSkills(!editSkills)}>
+                      {editSkills ? 'hotovo' : 'upravit'}
+                    </button>
+                  </div>
+                  {editSkills && (
+                    <div className="skills">
+                      {SKILLS.map(({ key, label }) => (
+                        <label key={key}>
+                          {label}
+                          <select value={ranks[key]} onChange={(e) => setRank(key, +e.target.value)}>
+                            {LEVELS.map((level, i) => (
+                              <option key={i} value={i}>
+                                {i} – {level}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      ))}
+                      <p className="muted small">Změna jízdních řádů smaže trasu, časy úseků se liší.</p>
+                    </div>
+                  )}
+
+                  <label>
+                    Odkud
+                    <select value={start} onChange={(e) => chooseStart(e.target.value)}>
+                      <option value="">Vyber město</option>
+                      {[...opened.cities].sort(byName).map((c) => (
+                        <option key={c} value={c}>
+                          {cityLabel(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  {mode === 'search' && start && (
+                    <div className="search">
+                      <label>
+                        Kam
+                        <select value={target} onChange={(e) => setTarget(e.target.value)}>
+                          <option value="">Vyber město</option>
+                          {dbCities
+                            .filter((c) => c !== start)
+                            .map((c) => (
+                              <option key={c} value={c}>
+                                {cityLabel(c)}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <button disabled={!target || busy} onClick={findRoute}>
+                        Najít nejrychlejší trasu
+                      </button>
+                    </div>
+                  )}
+
+                  {start && (
+                    <ul className="stops">
+                      <li>
+                        <span className="dot" />
+                        {cityName(start)} <span className="muted small">{countryName(start)}</span>
+                      </li>
+                      {route.map((s, i) => (
+                        <li key={s.to}>
+                          <span className="dot" />
+                          {cityName(s.to)}
+                          <span className="muted small">
+                            {s.distance} km · {duration(s.time)}
+                            {s.ferry_time ? ` · trajekt ${duration(s.ferry_time)}` : ''}
+                          </span>
+                          {i === route.length - 1 && (
+                            <button className="link remove" title="Odebrat zastávku" onClick={() => setRoute(route.slice(0, -1))}>
+                              ✕
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {start && (
+                    <>
+                      <h3>Další zastávka z {cityName(last)}</h3>
+                      {next.length === 0 && <p className="muted small">Z tohoto města nevede v databázi žádný úsek.</p>}
+                      {next.map((s) => (
+                        <button
+                          key={s.to}
+                          className="option"
+                          disabled={visited.has(s.to)}
+                          onMouseEnter={() => setPreview(s.to)}
+                          onMouseLeave={() => setPreview('')}
+                          onClick={() => {
+                            setRoute([...route, s])
+                            setPreview('')
+                            setWritten('')
+                          }}
+                        >
+                          <span>
+                            {cityName(s.to)} <span className="muted small">{countryName(s.to)}</span>
+                          </span>
+                          <span className="muted small">
+                            {s.distance} km · {duration(s.time)}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </>
+              )}
             </div>
-          )}
 
-          {start && (
-            <ol className="route">
-              <li>{cityLabel(start)}</li>
-              {route.map((s) => (
-                <li key={s.to}>
-                  {cityLabel(s.to)} <span className="muted">{s.distance} km, {duration(s.time)}{s.ferry_time ? `, trajekt ${duration(s.ferry_time)}` : ''}</span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {start && <RouteMap cities={[start, ...route.map((s) => s.to)]} preview={preview || (mode === 'search' ? target : '')} />}
-          {route.length > 0 && (
-            <button className="secondary" onClick={() => setRoute(route.slice(0, -1))}>
-              Odebrat poslední zastávku
-            </button>
-          )}
-
-          {start && (
-            <>
-              <h3>{mode === 'search' ? 'Přidat zastávku' : 'Další zastávka'} z {cityName(last)}</h3>
-              {next.length === 0 && <p className="muted">Z tohoto města nevede v databázi žádný úsek.</p>}
-              <div className="options">
-                {next.map((s) => (
-                  <button
-                    key={s.to}
-                    disabled={visited.has(s.to)}
-                    onMouseEnter={() => setPreview(s.to)}
-                    onMouseLeave={() => setPreview('')}
-                    onClick={() => {
-                      setRoute([...route, s])
-                      setPreview('')
-                    }}
-                  >
-                    {cityName(s.to)}
-                    <span>
-                      {countryName(s.to)} · {s.distance} km · {duration(s.time)}
-                    </span>
+            {route.length > 0 && (
+              <footer className="foot">
+                <div className="summary">
+                  <div>
+                    <b>{route.length + 1}</b>
+                    <span>zastávek</span>
+                  </div>
+                  <div>
+                    <b>{distance} km</b>
+                    <span>vzdálenost</span>
+                  </div>
+                  <div>
+                    <b>{duration(driving)}</b>
+                    <span>jízdní řád</span>
+                  </div>
+                </div>
+                <div className="actions">
+                  <button onClick={() => setWriteOpen(true)}>Zapsat do savu…</button>
+                  <button className="secondary" disabled={busy || !lineName || routeSaved} onClick={saveRoute}>
+                    {routeSaved ? 'Uloženo' : 'Uložit trasu'}
                   </button>
-                ))}
+                </div>
+              </footer>
+            )}
+          </aside>
+
+          <section className="map-area">
+            {start ? (
+              <RouteMap cities={cities} preview={preview || (mode === 'search' ? target : '')} />
+            ) : (
+              <div className="empty muted">Vyber výchozí město, mapa ukáže trasu.</div>
+            )}
+          </section>
+        </div>
+      )}
+
+      {tab === 'routes' && (
+        <div className="page">
+          {savedRoutes.length === 0 && <p className="muted">Zatím žádné uložené trasy. Ulož trasu v Plánovači.</p>}
+          {savedRoutes.map((r) => (
+            <div key={r.name} className="card route-card">
+              <div>
+                <b>{r.name}</b>
+                <p className="muted small">
+                  {r.cities.map(cityName).join(' → ')}
+                  <br />
+                  {SKILLS.map(({ key, label }) => `${label}: ${r.ranks[key]}`).join(' · ')}
+                </p>
               </div>
-            </>
-          )}
-        </section>
+              <div className="actions">
+                <button disabled={busy || !opened} onClick={() => loadRoute(r)}>
+                  Načíst
+                </button>
+                <button className="secondary" disabled={busy} onClick={() => deleteRoute(r.name)}>
+                  Smazat
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       )}
 
-      {route.length > 0 && (
-        <section>
-          <h2>Zápis do savu</h2>
-          <p>
-            {route.length + 1} zastávek, {distance} km, jízdní řád {duration(driving)}
-          </p>
-          <label>
-            Odjezd
-            <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
-          </label>
-          <label>
-            Název (savu i uložené trasy)
-            <input value={lineName} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <p className="muted">Hra musí být zavřená. Původní save zůstane beze změny, linka se zapíše do nového očíslovaného savu.</p>
-          <div className="row">
-            <button disabled={busy || departureMinutes === null} onClick={write}>
-              Zapsat linku
-            </button>
-            <button className="secondary" disabled={busy || !lineName || routeSaved} onClick={saveRoute}>
-              Uložit trasu
-            </button>
+      {tab === 'settings' && (
+        <div className="page">
+          <div className="card">
+            <label>
+              Složka ETS2
+              <input value={paths?.ets2Dir ?? ''} onChange={(e) => setPaths({ db: paths?.db ?? '', ets2Dir: e.target.value })} />
+            </label>
+            <label>
+              Databáze linek
+              <input value={paths?.db ?? ''} onChange={(e) => setPaths({ ets2Dir: paths?.ets2Dir ?? '', db: e.target.value })} />
+            </label>
           </div>
-          {routeSaved && <p className="ok">Trasa „{lineName}“ je uložená.</p>}
-          {written && (
-            <p className="ok">
-              Zapsáno do save/{written}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave).
-            </p>
-          )}
-        </section>
+          <div className="card">
+            <h3>Databáze linek</h3>
+            <p className="muted small">Načte nové nabídky linek ze všech savů profilu vybraného savu.</p>
+            <button disabled={busy || !savePath || !paths?.db} onClick={updateDb}>
+              {busy ? 'Aktualizuji…' : 'Aktualizovat databázi'}
+            </button>
+            {dbUpdate && (
+              <p className="ok">
+                Přidáno {dbUpdate.added} nových nabídek, v databázi je jich {dbUpdate.total}. Prošlo {dbUpdate.saves} savů
+                {dbUpdate.binary ? `, ${dbUpdate.binary} v binárním formátu přeskočeno` : ''}.
+              </p>
+            )}
+          </div>
+        </div>
       )}
 
-      {busy && <p className="muted">Pracuji…</p>}
-      {error && <p className="error">{error}</p>}
-    </main>
+      {writeOpen && (
+        <div className="overlay" onClick={() => setWriteOpen(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <h2>Zapsat do savu</h2>
+            <p className="muted small">
+              {cityName(start)} → {cityName(route[route.length - 1]?.to ?? '')} · {route.length + 1} zastávek · {distance} km
+            </p>
+            <label>
+              Odjezd
+              <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
+            </label>
+            <label>
+              Název savu
+              <input value={lineName} onChange={(e) => setName(e.target.value)} />
+            </label>
+            <p className="muted small">Hra musí být zavřená. Původní save zůstane beze změny, linka se zapíše do nového očíslovaného savu.</p>
+            {written ? (
+              <>
+                <p className="ok">Zapsáno do save/{written}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave).</p>
+                <div className="actions">
+                  <button onClick={() => setWriteOpen(false)}>Zavřít</button>
+                </div>
+              </>
+            ) : (
+              <div className="actions">
+                <button disabled={busy || departureMinutes === null} onClick={write}>
+                  {busy ? 'Zapisuji…' : 'Zapsat linku'}
+                </button>
+                <button className="secondary" onClick={() => setWriteOpen(false)}>
+                  Zrušit
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   )
 }
