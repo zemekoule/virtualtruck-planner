@@ -1,0 +1,1091 @@
+{
+ "atgrossglock": {
+  "name": "Grossglockner",
+  "x": 764,
+  "y": 2163,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "atschonbrunn": {
+  "name": "Schönbrunn",
+  "x": 2057,
+  "y": 1420,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "atworthersee": {
+  "name": "Wörthersee",
+  "x": 1256,
+  "y": 2254,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "baltcastles": {
+  "name": "Ivangorodská pevnost a Heřmanův hrad",
+  "x": 5474,
+  "y": -5258,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "baltconvent": {
+  "name": "Eleazarův monastýr",
+  "x": 5529,
+  "y": -4682,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "baltdaugavpi": {
+  "name": "Město Daugavpils",
+  "x": 5276,
+  "y": -3147,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "baltklaipeda": {
+  "name": "Město Klaipėda",
+  "x": 3592,
+  "y": -2921,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "baltrigapp": {
+  "name": "Vodní elektrárna Riga",
+  "x": 4541,
+  "y": -3601,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "baltvalmiera": {
+  "name": "Olympijské centrum Valmiera",
+  "x": 4776,
+  "y": -4091,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "beantwerp": {
+  "name": "Antverpy",
+  "x": -2179,
+  "y": -557,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "beardennes": {
+  "name": "La Roche-en-Ardenne",
+  "x": -1812,
+  "y": 66,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "blkecernavod": {
+  "name": "Most Cernavodă",
+  "x": 6850,
+  "y": 3045,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "blkeedirne": {
+  "name": "Město Edirne",
+  "x": 6522,
+  "y": 4665,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkeistanbul": {
+  "name": "Město Istanbul",
+  "x": 7475,
+  "y": 4784,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkeorsova": {
+  "name": "Město Oršava",
+  "x": 4666,
+  "y": 3195,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "blkepernik": {
+  "name": "Ocelárna Pernik",
+  "x": 4804,
+  "y": 4529,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "blkepoianav": {
+  "name": "Viadukt Poiana Teiului",
+  "x": 5903,
+  "y": 1624,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "blker73": {
+  "name": "Pohoří Piatra Craiului",
+  "x": 5594,
+  "y": 2675,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "blkwbihac": {
+  "name": "Bihać",
+  "x": 2055,
+  "y": 3280,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "blkwdurdevic": {
+  "name": "Đurđevićův most",
+  "x": 3473,
+  "y": 4166,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "blkwdurres": {
+  "name": "Jachtařský přístav v Drači",
+  "x": 3553,
+  "y": 5189,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "blkwljubljan": {
+  "name": "Lublaň",
+  "x": 1526,
+  "y": 2565,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkwpristina": {
+  "name": "Centrum města Priština",
+  "x": 4308,
+  "y": 4312,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkwprokuplj": {
+  "name": "Prokuplje",
+  "x": 4358,
+  "y": 4073,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "blkwsarajevo": {
+  "name": "Historické centrum Sarajeva",
+  "x": 3177,
+  "y": 3847,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkwsplit": {
+  "name": "Split",
+  "x": 2181,
+  "y": 4119,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "blkwtirana": {
+  "name": "Tirana",
+  "x": 3831,
+  "y": 5101,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "chfurka": {
+  "name": "Průsmyk Furkapass",
+  "x": -1068,
+  "y": 2226,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "chgeneve": {
+  "name": "Ženeva",
+  "x": -1665,
+  "y": 2378,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "chzurichw": {
+  "name": "Západní část Curychu",
+  "x": -908,
+  "y": 1827,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "deberlin": {
+  "name": "Centrum města Berlín",
+  "x": 1051,
+  "y": -1006,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "dedresden": {
+  "name": "Centrum města Drážďany",
+  "x": 1232,
+  "y": -201,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "deduisburg": {
+  "name": "Centrum města Duisburg",
+  "x": -1310,
+  "y": -622,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "deettal": {
+  "name": "Klášter Ettal",
+  "x": 39,
+  "y": 1620,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "defrankfurt": {
+  "name": "Panorama Frankfurtu",
+  "x": -632,
+  "y": 267,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "dekassel": {
+  "name": "Centrum města Kassel",
+  "x": -356,
+  "y": -304,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "denurnberg": {
+  "name": "Centrum města Norimberk",
+  "x": 241,
+  "y": 563,
+  "wait": 600,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "derostock": {
+  "name": "Centrum města Rostock",
+  "x": 596,
+  "y": -1902,
+  "wait": 600,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "destuttgart": {
+  "name": "Centrum města Stuttgart",
+  "x": -501,
+  "y": 973,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "frbrest": {
+  "name": "Jachtařský přístav v Brestu",
+  "x": -5648,
+  "y": 513,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "frmarseille": {
+  "name": "Přístav v Marseille",
+  "x": -2263,
+  "y": 4064,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "frpeyrat": {
+  "name": "Peyrat-le-Château",
+  "x": -3572,
+  "y": 2290,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "frrousse": {
+  "name": "L'Île-Rousse",
+  "x": -878,
+  "y": 4440,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "frserre": {
+  "name": "Jezero Serre-Ponçon",
+  "x": -1858,
+  "y": 3343,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "frusse": {
+  "name": "Zámek Ussé",
+  "x": -3982,
+  "y": 1431,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "grbeach": {
+  "name": "Pláž Faliraki",
+  "x": 7719,
+  "y": 7790,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "grcorinth": {
+  "name": "Korintský průplav",
+  "x": 5236,
+  "y": 7068,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "grkalabaka": {
+  "name": "Kalabaka a Meteora",
+  "x": 4621,
+  "y": 6133,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "grkavala": {
+  "name": "Jachtařský přístav v Kavale",
+  "x": 5803,
+  "y": 5267,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "grlixouri": {
+  "name": "Lixouri",
+  "x": 4062,
+  "y": 7068,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "grpiraeus": {
+  "name": "Pireuský přístav v Athénách",
+  "x": 5743,
+  "y": 7115,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "grpolyfytos": {
+  "name": "Most přes Polyfytos",
+  "x": 4762,
+  "y": 5915,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "grsouda": {
+  "name": "Přístav Souda",
+  "x": 5905,
+  "y": 8465,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "ibebarcelona": {
+  "name": "Město Barcelona",
+  "x": -3715,
+  "y": 4780,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "ibeejido": {
+  "name": "Skleníky v El Ejido",
+  "x": -6788,
+  "y": 6974,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "ibeguadiana": {
+  "name": "Mezinárodní most přes řeku Guadiana",
+  "x": -8727,
+  "y": 6186,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "ibelisboa": {
+  "name": "Most 25. dubna",
+  "x": -9265,
+  "y": 5067,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "ibeolhao": {
+  "name": "Město Olhão",
+  "x": -8870,
+  "y": 6235,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "ibereservoir": {
+  "name": "Vodní nádrž v Los Barrios de Luna",
+  "x": -7133,
+  "y": 3322,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "ibesantander": {
+  "name": "Trajektový přístav v Santander",
+  "x": -6128,
+  "y": 3174,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "ibezaragoza": {
+  "name": "Nákupní středisko v Zaragoze",
+  "x": -5335,
+  "y": 4433,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isbarthastra": {
+  "name": "Silnice Barðastrandarvegur",
+  "x": -7497,
+  "y": -10931,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "iscanyon": {
+  "name": "Kaňon Stuðlagil",
+  "x": -5702,
+  "y": -9745,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "isgeyser": {
+  "name": "Gejzír Strokkur",
+  "x": -6777,
+  "y": -9889,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isgothafoss": {
+  "name": "Vodopád Goðafoss",
+  "x": -5958,
+  "y": -10358,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isgullfoss": {
+  "name": "Vodopád Gullfoss",
+  "x": -6636,
+  "y": -9858,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isjoekul": {
+  "name": "Jezero Jökulsárlón",
+  "x": -6139,
+  "y": -9315,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "islagoon": {
+  "name": "Geotermální lázně",
+  "x": -7670,
+  "y": -9721,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isselfoss": {
+  "name": "Selfoss",
+  "x": -7100,
+  "y": -9647,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "isseljaland": {
+  "name": "Vodopád Seljalandsfoss",
+  "x": -7028,
+  "y": -9502,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "isthingvelli": {
+  "name": "Národní park Þingvellir",
+  "x": -7019,
+  "y": -9941,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "itbari": {
+  "name": "Přístav v Bari",
+  "x": 2436,
+  "y": 5433,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "itetna": {
+  "name": "Etna",
+  "x": 1586,
+  "y": 7282,
+  "wait": 150,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "itneapol": {
+  "name": "Přístav v Neapoli",
+  "x": 1320,
+  "y": 5669,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "itsangiovann": {
+  "name": "Villa San Giovanni",
+  "x": 1928,
+  "y": 7076,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "itsassari": {
+  "name": "Sassari - kostel Panny Marie Betlémské",
+  "x": -1052,
+  "y": 5555,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "ittaranto": {
+  "name": "Město Taranto",
+  "x": 2626,
+  "y": 5804,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "nldevlieter": {
+  "name": "De Vlieter",
+  "x": -1750,
+  "y": -1472,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "nleindhoven": {
+  "name": "Eindhoven",
+  "x": -1786,
+  "y": -726,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "nlgroningen": {
+  "name": "Groningen",
+  "x": -1282,
+  "y": -1602,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocalesund": {
+  "name": "Ålesund",
+  "x": -780,
+  "y": -6734,
+  "wait": 600,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocbjornfjel": {
+  "name": "Hraniční přechod Bjørnfjell",
+  "x": 2516,
+  "y": -10165,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "pocbodo": {
+  "name": "Bodø",
+  "x": 1454,
+  "y": -9379,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocfarm": {
+  "name": "Farma poblíž Tohmajärvi",
+  "x": 5716,
+  "y": -6977,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "pocgavle": {
+  "name": "Gävle",
+  "x": 2232,
+  "y": -5594,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocheia": {
+  "name": "Odpočívadlo Heia",
+  "x": 2454,
+  "y": -10732,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "pockiruna": {
+  "name": "Důl Kiruna",
+  "x": 2699,
+  "y": -9800,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "poclalby": {
+  "name": "Lålby",
+  "x": 3346,
+  "y": -6621,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "poclulea": {
+  "name": "Luleå",
+  "x": 3337,
+  "y": -8512,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocmuotkatak": {
+  "name": "Muotkatakka",
+  "x": 2930,
+  "y": -10544,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "pocnordkapp": {
+  "name": "Severní mys",
+  "x": 3740,
+  "y": -12187,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "pocsanta": {
+  "name": "Vesnice Santa Clause",
+  "x": 4172,
+  "y": -9246,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "pocsvolvaer": {
+  "name": "Svolvær",
+  "x": 1343,
+  "y": -9997,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "poctrondheim": {
+  "name": "Trondheim",
+  "x": 316,
+  "y": -7312,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "pocviitasaar": {
+  "name": "Viitasaari",
+  "x": 4356,
+  "y": -7340,
+  "wait": 120,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "sccopenhagen": {
+  "name": "Kodaň",
+  "x": 747,
+  "y": -2852,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ },
+ "sckalmar": {
+  "name": "Kalmar",
+  "x": 2048,
+  "y": -3312,
+  "wait": 180,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": false
+  }
+ },
+ "scmabodalen": {
+  "name": "Údolí Måbødalen",
+  "x": -347,
+  "y": -5634,
+  "wait": 240,
+  "open": {
+   "day": true,
+   "evening": false,
+   "night": false
+  }
+ },
+ "scstockholm": {
+  "name": "Stockholm",
+  "x": 2448,
+  "y": -4918,
+  "wait": 480,
+  "open": {
+   "day": true,
+   "evening": true,
+   "night": true
+  }
+ }
+}

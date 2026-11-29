@@ -9,6 +9,7 @@
   --accent: #f2a541;
   --error: #ff6b6b;
   --ok: #6bd18b;
+  --warn: #f5d061;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-size: 14px;
 }
@@ -465,4 +466,32 @@ button.danger {
 .save .select-pop {
   left: auto;
   width: 420px;
+}
+
+.option.on {
+  border-color: var(--accent);
+}
+
+.dot.viewpoint {
+  border-radius: 1px;
+  transform: rotate(45deg);
+}
+
+.stops li.leg {
+  flex-wrap: wrap;
+  padding: 3px 0 3px 17px;
+  border-bottom: none;
+}
+
+.warn {
+  flex-basis: 100%;
+  color: var(--warn);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
 }

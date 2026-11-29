@@ -17,6 +17,33 @@ pub struct Ranks {
     pub low_acceleration: u8,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kind {
+    Regular,
+    Tourist,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Regular => "regular",
+            Kind::Tourist => "tourist",
+        }
+    }
+}
+
+/// A tour the game currently offers in the save, with the slot it is in.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedTour {
+    pub slot: String,
+    pub viewpoint: String,
+    pub segments: Vec<Segment>,
+    pub departure: u32,
+    pub satisfaction_decrease: u8,
+    pub low_acceleration: u8,
+}
+
 struct Slot {
     index: usize,
     name: String,
@@ -26,6 +53,7 @@ pub struct Save {
     text: String,
     pub game_time: u64,
     slots: BTreeMap<String, Slot>,
+    tour_slots: BTreeMap<String, Vec<Slot>>,
 }
 
 fn re(pattern: &str) -> Regex {
@@ -38,28 +66,40 @@ impl Save {
             .captures(&text)
             .and_then(|c| c[1].parse().ok())
             .ok_or("V savu chybí herní čas (game_time).")?;
-        let regular: HashSet<&str> = re(r"(?m)^line_offer_data : (\S+) \{\n type: regular$")
+        // Empty slots (source null, no bus) also have an economy event; an offer written into one would have no bus.
+        let bus_re = re(r"(?m)^ bus_name: (\S+)$");
+        let offers: HashMap<&str, &str> = re(r"(?ms)^line_offer_data : (\S+) \{\n type: (\w+)\n(.*?)^\}")
             .captures_iter(&text)
-            .map(|c| c.get(1).unwrap().as_str())
+            .filter(|c| bus_re.captures(c.get(3).unwrap().as_str()).is_some_and(|b| &b[1] != "\"\""))
+            .map(|c| (c.get(1).unwrap().as_str(), c.get(2).unwrap().as_str()))
             .collect();
         let events: HashSet<(&str, usize)> = re(r"(?m)^economy_event : \S+ \{\n time: \d+\n unit_link: bus_stop\.city\.(\S+)\n param: (\d+)$")
             .captures_iter(&text)
             .map(|c| (c.get(1).unwrap().as_str(), c[2].parse().unwrap()))
             .collect();
         let slot_re = re(r"lines_offer\[(\d+)\]: (\S+)");
-        let mut slots = BTreeMap::new();
+        let (mut slots, mut tour_slots) = (BTreeMap::new(), BTreeMap::new());
         for stop in re(r"(?ms)^bus_stop : bus_stop\.city\.(\S+) \{\n(.*?)^\}").captures_iter(&text) {
             let city = stop.get(1).unwrap().as_str();
-            let usable = slot_re.captures_iter(stop.get(2).unwrap().as_str()).find_map(|s| {
-                let index: usize = s[1].parse().ok()?;
-                let name = s.get(2).unwrap().as_str();
-                (regular.contains(name) && events.contains(&(city, index))).then(|| Slot { index, name: name.to_string() })
-            });
-            if let Some(slot) = usable {
+            let usable = |kind: Kind| -> Vec<Slot> {
+                slot_re
+                    .captures_iter(stop.get(2).unwrap().as_str())
+                    .filter_map(|s| {
+                        let index: usize = s[1].parse().ok()?;
+                        let name = s.get(2).unwrap().as_str();
+                        (offers.get(name) == Some(&kind.name()) && events.contains(&(city, index))).then(|| Slot { index, name: name.to_string() })
+                    })
+                    .collect()
+            };
+            if let Some(slot) = usable(Kind::Regular).into_iter().next() {
                 slots.insert(city.to_string(), slot);
             }
+            let tours = usable(Kind::Tourist);
+            if !tours.is_empty() {
+                tour_slots.insert(city.to_string(), tours);
+            }
         }
-        Ok(Save { text, game_time, slots })
+        Ok(Save { text, game_time, slots, tour_slots })
     }
 
     /// Cities with a regular line offer that can be replaced.
@@ -67,7 +107,24 @@ impl Save {
         self.slots.keys().cloned().collect()
     }
 
-    pub fn with_line(&self, route: &[Segment], departure: u32, ranks: Ranks) -> Result<String, String> {
+    /// Cities with a tour offer that can be replaced.
+    pub fn tour_cities(&self) -> Vec<String> {
+        self.tour_slots.keys().cloned().collect()
+    }
+
+    fn block(&self, slot: &str) -> regex::Captures<'_> {
+        re(&format!(r"(?ms)^line_offer_data : {} \{{\n(.*?)^\}}", regex::escape(slot))).captures(&self.text).unwrap()
+    }
+
+    /// The tours the game offers in the city now.
+    pub fn tours(&self, city: &str) -> Vec<OfferedTour> {
+        let slots = self.tour_slots.get(city).map(Vec::as_slice).unwrap_or_default();
+        slots.iter().filter_map(|slot| offered_tour(city, &slot.name, self.block(&slot.name).get(1).unwrap().as_str())).collect()
+    }
+
+    /// A tour has the viewpoint as its first target and the source city as the second. Without `slot` the offer goes into
+    /// the first replaceable slot of the source city, with it into that slot (a tour the game offers there).
+    pub fn with_offer(&self, kind: Kind, route: &[Segment], departure: u32, ranks: Ranks, slot: Option<&str>) -> Result<String, String> {
         let source = &route.first().ok_or("Prázdná trasa.")?.from;
         if departure >= 24 * 60 {
             return Err("Odjezd musí být mezi 0:00 a 23:59.".into());
@@ -75,17 +132,24 @@ impl Save {
         if [ranks.tight_schedule, ranks.satisfaction_decrease, ranks.low_acceleration].iter().any(|r| *r > 3) {
             return Err("Stupeň dovednosti musí být 0–3.".into());
         }
-        let slot = self.slots.get(source).ok_or_else(|| format!("Ve městě {source} není linka, kterou jde nahradit."))?;
+        let slot = match kind {
+            Kind::Regular => self.slots.get(source).ok_or_else(|| format!("Ve městě {source} není linka, kterou jde nahradit.")),
+            Kind::Tourist => {
+                let slots = self.tour_slots.get(source).map(Vec::as_slice).unwrap_or_default();
+                match slot {
+                    Some(name) => slots.iter().find(|s| s.name == name).ok_or_else(|| format!("Zájezd {name} ve městě {source} v savu není.")),
+                    None => slots.first().ok_or_else(|| format!("Ve městě {source} není zájezd, který jde nahradit.")),
+                }
+            }
+        }?;
         let until = self.game_time + HOLD_MINUTES;
 
-        let block = re(&format!(r"(?ms)^line_offer_data : {} \{{\n(.*?)^\}}", regex::escape(&slot.name)))
-            .captures(&self.text)
-            .unwrap();
+        let block = self.block(&slot.name);
         let bus_name = re(r"(?m)^ bus_name: (\S+)$")
             .captures(block.get(1).unwrap().as_str())
             .map(|c| c[1].to_string())
             .ok_or("Nabídce linky chybí bus_name.")?;
-        let body = offer_body(source, route, departure, &bus_name, until, ranks);
+        let body = offer_body(kind, source, route, departure, &bus_name, until, ranks);
         let range = block.get(1).unwrap().range();
         let mut text = format!("{}{}{}", &self.text[..range.start], body, &self.text[range.end..]);
 
@@ -101,15 +165,50 @@ impl Save {
     }
 }
 
-fn offer_body(source: &str, route: &[Segment], departure: u32, bus_name: &str, until: u64, ranks: Ranks) -> String {
-    let mut out = format!(" type: regular\n source: bus_stop.city.{source}\n");
+fn offered_tour(city: &str, slot: &str, block: &str) -> Option<OfferedTour> {
+    let value = |key: &str, i: usize| -> Option<String> {
+        re(&format!(r"(?m)^ {}\[{i}\]: (\S+)$", regex::escape(key))).captures(block).map(|c| c[1].trim_matches('"').to_string())
+    };
+    let viewpoint = value("saved_targets", 0)?.strip_prefix("viewpoints.")?.to_string();
+    if value("saved_targets", 1)?.strip_prefix("city.")? != city {
+        return None;
+    }
+    let number = |key: &str, i: usize| value(key, i)?.parse::<u32>().ok();
+    let segments = [(city, viewpoint.as_str()), (viewpoint.as_str(), city)]
+        .iter()
+        .enumerate()
+        .map(|(i, (from, to))| {
+            Some(Segment {
+                from: from.to_string(),
+                to: to.to_string(),
+                distance: number("targets_distances", i)?,
+                time: number("targets_times", i)?,
+                base_time: number("targets_base_times", i)?,
+                ferry_time: number("targets_ferry_times", i)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let field = |key: &str| re(&format!(r"(?m)^ {key}: (\d+)$")).captures(block).and_then(|c| c[1].parse::<u32>().ok());
+    Some(OfferedTour {
+        slot: slot.to_string(),
+        viewpoint,
+        segments,
+        departure: field("departure_time_of_day")?,
+        satisfaction_decrease: u8::try_from(field("satisfaction_decrease_rank")?).ok()?,
+        low_acceleration: u8::try_from(field("low_acceleration_rank")?).ok()?,
+    })
+}
+
+fn offer_body(kind: Kind, source: &str, route: &[Segment], departure: u32, bus_name: &str, until: u64, ranks: Ranks) -> String {
+    let mut out = format!(" type: {}\n source: bus_stop.city.{source}\n", kind.name());
     let mut array = |key: &str, values: Vec<String>| {
         out += &format!(" {key}: {}\n", values.len());
         for (i, v) in values.iter().enumerate() {
             out += &format!(" {key}[{i}]: {v}\n");
         }
     };
-    array("saved_targets", route.iter().map(|s| format!("\"city.{}\"", s.to)).collect());
+    let target = |i: usize, to: &str| if kind == Kind::Tourist && i == 0 { format!("\"viewpoints.{to}\"") } else { format!("\"city.{to}\"") };
+    array("saved_targets", route.iter().enumerate().map(|(i, s)| target(i, &s.to)).collect());
     array("targets_distances", route.iter().map(|s| s.distance.to_string()).collect());
     array("targets_times", route.iter().map(|s| s.time.to_string()).collect());
     array("targets_ferry_times", route.iter().map(|s| s.ferry_time.to_string()).collect());
@@ -230,7 +329,27 @@ bus_stop : bus_stop.city.poznan {
 line_offer_data : _nameless.a {
  type: tourist
  source: bus_stop.city.poznan
+ saved_targets: 2
+ saved_targets[0]: \"viewpoints.plmalbork\"
+ saved_targets[1]: \"city.poznan\"
+ targets_distances: 2
+ targets_distances[0]: 210
+ targets_distances[1]: 212
+ targets_times: 2
+ targets_times[0]: 260
+ targets_times[1]: 262
+ targets_ferry_times: 2
+ targets_ferry_times[0]: 0
+ targets_ferry_times[1]: 0
+ targets_base_times: 2
+ targets_base_times[0]: 250
+ targets_base_times[1]: 252
+ departure_time_of_day: 1125
  bus_name: bus_t
+ expiration_time: 2581500
+ tight_schedule_rank: 0
+ satisfaction_decrease_rank: 2
+ low_acceleration_rank: 1
 }
 line_offer_data : _nameless.b {
  type: regular
@@ -256,6 +375,11 @@ line_offer_data : _nameless.c {
  source: bus_stop.city.wroclaw
  bus_name: setra
 }
+economy_event : _nameless.e0 {
+ time: 2581500
+ unit_link: bus_stop.city.poznan
+ param: 0
+}
 economy_event : _nameless.e1 {
  time: 2581000
  unit_link: bus_stop.city.poznan
@@ -267,9 +391,10 @@ economy_event : _nameless.e2 {
  param: 0
 }
 economy_event_queue : _nameless.q {
- data: 2
+ data: 3
  data[0]: _nameless.e1
- data[1]: _nameless.e2
+ data[1]: _nameless.e0
+ data[2]: _nameless.e2
 }
 }
 ";
@@ -286,13 +411,75 @@ economy_event_queue : _nameless.q {
         assert_eq!(save.game_time, 2580990);
         // Wrocław has a regular offer but no economy event for it.
         assert_eq!(save.cities(), vec!["poznan"]);
+        assert_eq!(save.tour_cities(), vec!["poznan"]);
+    }
+
+    #[test]
+    fn writes_tour_into_tourist_slot() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let tour = [segment("poznan", "plmalbork", 210, 260), segment("plmalbork", "poznan", 212, 262)];
+        let text = save.with_offer(Kind::Tourist, &tour, 540, Ranks { tight_schedule: 0, ..RANKS }, None).unwrap();
+        let until = 2580990 + HOLD_MINUTES;
+        assert!(
+            text.contains(
+                "line_offer_data : _nameless.a {\n type: tourist\n source: bus_stop.city.poznan\n saved_targets: 2\n \
+                 saved_targets[0]: \"viewpoints.plmalbork\"\n saved_targets[1]: \"city.poznan\"\n targets_distances: 2\n"
+            ),
+            "{text}"
+        );
+        assert!(text.contains(&format!(" departure_time_of_day: 540\n bus_name: bus_t\n expiration_time: {until}\n tight_schedule_rank: 0\n")));
+        assert!(text.contains(&format!("economy_event : _nameless.e0 {{\n time: {until}\n")));
+        // The regular offer and its event stay.
+        assert!(text.contains("economy_event : _nameless.e1 {\n time: 2581000\n"));
+        assert!(text.contains(" type: regular\n source: bus_stop.city.poznan\n saved_targets: 1\n"));
+        assert!(text.contains(" data[0]: _nameless.e1\n data[1]: _nameless.e2\n data[2]: _nameless.e0\n"));
+    }
+
+    #[test]
+    fn skips_empty_slots_without_a_bus() {
+        let save = Save::parse(SAVE.replace(" bus_name: bus_t\n", " bus_name: \"\"\n")).unwrap();
+        assert!(save.tour_cities().is_empty());
+        assert_eq!(save.cities(), vec!["poznan"]);
+    }
+
+    #[test]
+    fn reads_tours_the_game_offers() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        assert_eq!(
+            save.tours("poznan"),
+            vec![OfferedTour {
+                slot: "_nameless.a".into(),
+                viewpoint: "plmalbork".into(),
+                segments: vec![segment("poznan", "plmalbork", 210, 260), segment("plmalbork", "poznan", 212, 262)],
+                departure: 1125,
+                satisfaction_decrease: 2,
+                low_acceleration: 1,
+            }]
+        );
+        assert!(save.tours("wroclaw").is_empty());
+    }
+
+    #[test]
+    fn writes_tour_into_the_chosen_slot_only() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let tour = save.tours("poznan").remove(0).segments;
+        let text = save.with_offer(Kind::Tourist, &tour, 600, RANKS, Some("_nameless.a")).unwrap();
+        assert!(text.contains(" departure_time_of_day: 600\n bus_name: bus_t\n"));
+        assert!(save.with_offer(Kind::Tourist, &tour, 600, RANKS, Some("_nameless.b")).unwrap_err().contains("_nameless.b"));
+    }
+
+    #[test]
+    fn tour_needs_a_tourist_slot() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let tour = [segment("wroclaw", "plmalbork", 210, 260), segment("plmalbork", "wroclaw", 212, 262)];
+        assert!(save.with_offer(Kind::Tourist, &tour, 540, RANKS, None).unwrap_err().contains("zájezd"));
     }
 
     #[test]
     fn writes_line_into_regular_slot() {
         let save = Save::parse(SAVE.into()).unwrap();
         let route = [segment("poznan", "wroclaw", 180, 190), segment("wroclaw", "prague", 280, 200)];
-        let text = save.with_line(&route, 660, RANKS).unwrap();
+        let text = save.with_offer(Kind::Regular, &route, 660, RANKS, None).unwrap();
         let until = 2580990 + HOLD_MINUTES;
         let expected = format!(
             "line_offer_data : _nameless.b {{
@@ -323,17 +510,17 @@ economy_event_queue : _nameless.q {
         );
         assert!(text.contains(&expected), "{text}");
         assert!(text.contains(&format!("economy_event : _nameless.e1 {{\n time: {until}\n")));
-        assert!(text.contains(" data[0]: _nameless.e2\n data[1]: _nameless.e1\n"));
-        assert!(text.contains("line_offer_data : _nameless.a {\n type: tourist\n source: bus_stop.city.poznan\n bus_name: bus_t\n}"));
+        assert!(text.contains(" data[0]: _nameless.e0\n data[1]: _nameless.e2\n data[2]: _nameless.e1\n"));
+        assert!(text.contains("line_offer_data : _nameless.a {\n type: tourist\n source: bus_stop.city.poznan\n saved_targets: 2\n saved_targets[0]: \"viewpoints.plmalbork\"\n"));
     }
 
     #[test]
     fn rejects_unknown_city_bad_departure_and_rank() {
         let save = Save::parse(SAVE.into()).unwrap();
         let ok = [segment("poznan", "wroclaw", 180, 190)];
-        assert!(save.with_line(&[segment("wroclaw", "prague", 280, 200)], 600, RANKS).is_err());
-        assert!(save.with_line(&ok, 1440, RANKS).is_err());
-        assert!(save.with_line(&ok, 600, Ranks { low_acceleration: 4, ..RANKS }).is_err());
+        assert!(save.with_offer(Kind::Regular, &[segment("wroclaw", "prague", 280, 200)], 600, RANKS, None).is_err());
+        assert!(save.with_offer(Kind::Regular, &ok, 1440, RANKS, None).is_err());
+        assert!(save.with_offer(Kind::Regular, &ok, 600, Ranks { low_acceleration: 4, ..RANKS }, None).is_err());
     }
 
     #[test]

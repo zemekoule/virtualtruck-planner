@@ -3,8 +3,10 @@ pub mod lines;
 pub mod routes;
 pub mod save;
 pub mod sii;
+pub mod tours;
 
 use lines::Segments;
+use tours::Tours;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -15,7 +17,13 @@ use std::time::SystemTime;
 /// the game may have rewritten it in the meantime.
 #[derive(Default)]
 pub struct Planner {
-    db: Mutex<Option<(PathBuf, SystemTime, Segments)>>,
+    db: Mutex<Option<(PathBuf, SystemTime, Db)>>,
+}
+
+/// The line database, read as line segments and as tours.
+struct Db {
+    lines: Segments,
+    tours: Tours,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +46,34 @@ struct SegmentsArgs {
     db: PathBuf,
     city: String,
     tight_schedule: u8,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToursArgs {
+    db: PathBuf,
+    city: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SaveToursArgs {
+    save: PathBuf,
+    city: String,
+}
+
+/// With `slot` (a tour the game offers in the save) the segments come from that offer, otherwise from the database.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WriteTourArgs {
+    save: PathBuf,
+    db: PathBuf,
+    city: String,
+    viewpoint: String,
+    slot: Option<String>,
+    departure: u32,
+    ranks: save::Ranks,
+    name: String,
 }
 
 #[derive(Deserialize)]
@@ -106,24 +142,24 @@ impl Planner {
             "open_save" => {
                 let a: SaveArgs = args(value)?;
                 let s = save::open(&a.save)?;
-                Ok(json!({ "gameTime": s.game_time, "cities": s.cities() }))
+                Ok(json!({ "gameTime": s.game_time, "cities": s.cities(), "tourCities": s.tour_cities() }))
             }
             "segments_from" => {
                 let a: SegmentsArgs = args(value)?;
-                self.with_db(&a.db, |db| Ok(json!(db.from(a.tight_schedule, &a.city))))
+                self.with_db(&a.db, |db| Ok(json!(db.lines.from(a.tight_schedule, &a.city))))
             }
             "db_cities" => {
                 let a: DbArgs = args(value)?;
-                self.with_db(&a.db, |db| Ok(json!(db.cities(a.tight_schedule))))
+                self.with_db(&a.db, |db| Ok(json!(db.lines.cities(a.tight_schedule))))
             }
             "route" => {
                 let a: RouteArgs = args(value)?;
-                self.with_db(&a.db, |db| Ok(json!(db.route(a.tight_schedule, &a.cities)?)))
+                self.with_db(&a.db, |db| Ok(json!(db.lines.route(a.tight_schedule, &a.cities)?)))
             }
             "find_route" => {
                 let a: FindArgs = args(value)?;
                 self.with_db(&a.db, |db| {
-                    db.fastest(a.tight_schedule, &a.from, &a.to)
+                    db.lines.fastest(a.tight_schedule, &a.from, &a.to)
                         .map(|r| json!(r))
                         .ok_or_else(|| format!("Z {} do {} nevede v databázi žádná trasa.", a.from, a.to))
                 })
@@ -150,8 +186,34 @@ impl Planner {
             }
             "write_line" => {
                 let a: WriteArgs = args(value)?;
-                let route = self.with_db(&a.db, |db| db.route(a.ranks.tight_schedule, &a.cities))?;
-                let text = save::open(&a.save)?.with_line(&route, a.departure, a.ranks)?;
+                let route = self.with_db(&a.db, |db| db.lines.route(a.ranks.tight_schedule, &a.cities))?;
+                let text = save::open(&a.save)?.with_offer(save::Kind::Regular, &route, a.departure, a.ranks, None)?;
+                let written = save::write_new(&a.save, &text, &a.name)?;
+                Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
+            }
+            "save_tours" => {
+                let a: SaveToursArgs = args(value)?;
+                Ok(json!(save::open(&a.save)?.tours(&a.city)))
+            }
+            "tours_from" => {
+                let a: ToursArgs = args(value)?;
+                self.with_db(&a.db, |db| Ok(json!(db.tours.from(&a.city))))
+            }
+            "write_tour" => {
+                let a: WriteTourArgs = args(value)?;
+                let save = save::open(&a.save)?;
+                let tour = match &a.slot {
+                    Some(slot) => save
+                        .tours(&a.city)
+                        .into_iter()
+                        .find(|t| &t.slot == slot && t.viewpoint == a.viewpoint)
+                        .map(|t| t.segments)
+                        .ok_or_else(|| format!("Zájezd k památce {} už v savu není.", a.viewpoint))?,
+                    None => self.with_db(&a.db, |db| db.tours.trip(&a.city, &a.viewpoint))?,
+                };
+                // The game never gives a tour a tight schedule, its times are only known without it.
+                let ranks = save::Ranks { tight_schedule: 0, ..a.ranks };
+                let text = save.with_offer(save::Kind::Tourist, &tour, a.departure, ranks, a.slot.as_deref())?;
                 let written = save::write_new(&a.save, &text, &a.name)?;
                 Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
             }
@@ -159,13 +221,14 @@ impl Planner {
         }
     }
 
-    fn with_db<T>(&self, path: &Path, f: impl FnOnce(&Segments) -> Result<T, String>) -> Result<T, String> {
+    fn with_db<T>(&self, path: &Path, f: impl FnOnce(&Db) -> Result<T, String>) -> Result<T, String> {
         let modified = std::fs::metadata(path)
             .and_then(|m| m.modified())
             .map_err(|e| format!("Databázi linek {} nejde přečíst: {e}", path.display()))?;
         let mut cached = self.db.lock().unwrap();
         if cached.as_ref().is_none_or(|(p, t, _)| p != path || *t != modified) {
-            *cached = Some((path.to_path_buf(), modified, Segments::load(path)?));
+            let text = std::fs::read_to_string(path).map_err(|e| format!("Databázi linek {} nejde přečíst: {e}", path.display()))?;
+            *cached = Some((path.to_path_buf(), modified, Db { lines: Segments::parse(&text)?, tours: Tours::parse(&text)? }));
         }
         f(&cached.as_ref().unwrap().2)
     }

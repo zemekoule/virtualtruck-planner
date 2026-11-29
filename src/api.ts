@@ -10,5 +10,7 @@ export async function call<T>(cmd: string, args: object = {}): Promise<T> {
 }
 
 export type SaveEntry = { path: string; profile: string; folder: string; name: string; game_time: number; modified: number }
-export type OpenedSave = { gameTime: number; cities: string[] }
+export type OpenedSave = { gameTime: number; cities: string[]; tourCities: string[] }
 export type Segment = { from: string; to: string; distance: number; time: number; base_time: number; ferry_time: number }
+export type Tour = { viewpoint: string; segments: Segment[] }
+export type OfferedTour = Tour & { slot: string; departure: number; satisfactionDecrease: number; lowAcceleration: number }

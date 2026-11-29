@@ -1,7 +1,6 @@
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, BinaryHeap, HashMap};
-use std::path::Path;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Segment {
@@ -72,11 +71,6 @@ impl Segments {
             }
         }
         Ok(segments)
-    }
-
-    pub fn load(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("Databázi linek {} nejde přečíst: {e}", path.display()))?;
-        Self::parse(&text)
     }
 
     pub fn from(&self, rank: u8, city: &str) -> Vec<Segment> {

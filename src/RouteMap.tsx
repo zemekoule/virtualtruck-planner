@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { cityName } from './cities'
+import { cityName, viewpoints } from './cities'
 
 type MapData = { roads: number[]; cities: Record<string, [number, number]> }
 
@@ -34,8 +34,9 @@ export default function RouteMap({ cities, preview }: { cities: string[]; previe
     const css = getComputedStyle(document.documentElement)
     const color = (name: string) => css.getPropertyValue(name).trim()
 
-    const at = (code: string) => data.cities[code]
-    const focus = [...cities, preview].filter((c) => c && at(c)).map(at)
+    const at = (code: string): [number, number] | undefined =>
+      data.cities[code] ?? (viewpoints[code] ? [viewpoints[code].x, viewpoints[code].y] : undefined)
+    const focus = [...cities, preview].flatMap((c) => (c && at(c) ? [at(c)!] : []))
     const points = focus.length ? focus : Object.values(data.cities)
     let [minX, minY, maxX, maxY] = [Infinity, Infinity, -Infinity, -Infinity]
     for (const [x, y] of points) {
@@ -79,27 +80,36 @@ export default function RouteMap({ cities, preview }: { cities: string[]; previe
     ctx.strokeStyle = color('--accent')
     ctx.lineWidth = 2.5
     ctx.beginPath()
-    route.forEach((c, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, px(at(c)[0]), py(at(c)[1])))
+    route.forEach((c, i) => (i ? ctx.lineTo : ctx.moveTo).call(ctx, px(at(c)![0]), py(at(c)![1])))
     ctx.stroke()
 
     if (preview && at(preview) && route.length) {
-      const [lx, ly] = at(route[route.length - 1])
+      const [lx, ly] = at(route[route.length - 1])!
       ctx.setLineDash([6, 5])
       ctx.lineWidth = 2
       ctx.strokeStyle = color('--text')
       ctx.beginPath()
       ctx.moveTo(px(lx), py(ly))
-      ctx.lineTo(px(at(preview)[0]), py(at(preview)[1]))
+      ctx.lineTo(px(at(preview)![0]), py(at(preview)![1]))
       ctx.stroke()
       ctx.setLineDash([])
     }
 
     ctx.font = 'bold 12px system-ui, sans-serif'
     const marker = (code: string, fill: string) => {
-      const [x, y] = at(code)
+      const [x, y] = at(code)!
       ctx.fillStyle = fill
       ctx.beginPath()
-      ctx.arc(px(x), py(y), 5, 0, Math.PI * 2)
+      if (viewpoints[code]) {
+        // Viewpoints are diamonds, cities dots.
+        ctx.moveTo(px(x), py(y) - 7)
+        ctx.lineTo(px(x) + 6, py(y))
+        ctx.lineTo(px(x), py(y) + 7)
+        ctx.lineTo(px(x) - 6, py(y))
+        ctx.closePath()
+      } else {
+        ctx.arc(px(x), py(y), 5, 0, Math.PI * 2)
+      }
       ctx.fill()
       ctx.fillStyle = color('--text')
       ctx.fillText(cityName(code), px(x) + 8, py(y) - 6)

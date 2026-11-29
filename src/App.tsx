@@ -1,27 +1,21 @@
 import { useEffect, useState } from 'react'
 import { call, OpenedSave, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
+import { clock, duration, parseClock } from './format'
 import RouteMap from './RouteMap'
 import Select, { Option } from './Select'
+import { levelOptions, Ranks, SKILLS } from './skills'
+import TourPlanner from './TourPlanner'
+import WriteDialog from './WriteDialog'
 
-const clock = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`
-const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)
 // The game adds a 15 min stop at every intermediate station (seen on the inserted Poznań line).
 const STOP_MINUTES = 15
 
 type Paths = { ets2Dir: string; db: string }
-type Ranks = { tightSchedule: number; satisfactionDecrease: number; lowAcceleration: number }
 type SavedRoute = { name: string; cities: string[]; ranks: Ranks }
 type Mode = 'segments' | 'search'
 type Tab = 'planner' | 'routes' | 'settings'
-
-// Which skill each rank stands for is inferred from the names in skills.data; only the time effect of tight_schedule_rank is verified.
-const SKILLS: { key: keyof Ranks; label: string }[] = [
-  { key: 'tightSchedule', label: 'Náročné jízdní řády' },
-  { key: 'satisfactionDecrease', label: 'Prémiové služby' },
-  { key: 'lowAcceleration', label: 'Pohodlná jízda' },
-]
-const LEVELS = ['bez dovednosti', 'mírné', 'náročné', 'obtížné']
+type Kind = 'line' | 'tour'
 
 function loadPaths(): Paths | null {
   try {
@@ -60,6 +54,7 @@ export default function App() {
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState('')
   const [tab, setTab] = useState<Tab>('planner')
+  const [kind, setKind] = useState<Kind>('line')
   const [editSkills, setEditSkills] = useState(false)
   const [writeOpen, setWriteOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState('')
@@ -134,10 +129,7 @@ export default function App() {
   const visited = new Set([start, ...route.map((s) => s.to)])
   const distance = route.reduce((sum, s) => sum + s.distance, 0)
   const driving = route.reduce((sum, s) => sum + s.time, 0) + Math.max(route.length - 1, 0) * STOP_MINUTES
-  const departureMinutes = (() => {
-    const m = departure.match(/^(\d{1,2}):(\d{2})$/)
-    return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null
-  })()
+  const departureMinutes = parseClock(departure)
 
   async function run(task: () => Promise<void>) {
     setError('')
@@ -205,15 +197,7 @@ export default function App() {
       setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))
     })
 
-  useEffect(() => {
-    if (!writeOpen) return
-    const close = (e: KeyboardEvent) => e.key === 'Escape' && setWriteOpen(false)
-    window.addEventListener('keydown', close)
-    return () => window.removeEventListener('keydown', close)
-  }, [writeOpen])
-
   const cityOption = (c: string): Option => ({ value: c, label: cityName(c), hint: countryName(c) })
-  const levelOptions: Option[] = LEVELS.map((level, i) => ({ value: String(i), label: `${i} – ${level}` }))
 
   const chooseStart = (city: string) => {
     setStart(city)
@@ -228,6 +212,17 @@ export default function App() {
     if (key === 'tightSchedule') setRoute([])
     setWritten('')
   }
+
+  const kindSwitch = (
+    <div className="segmented">
+      <button className={kind === 'line' ? 'on' : ''} onClick={() => setKind('line')}>
+        Linka
+      </button>
+      <button className={kind === 'tour' ? 'on' : ''} onClick={() => setKind('tour')}>
+        Zájezd
+      </button>
+    </div>
+  )
 
   return (
     <div className="app">
@@ -267,7 +262,20 @@ export default function App() {
         </div>
       )}
 
-      {tab === 'planner' && (
+      {tab === 'planner' && kind === 'tour' && opened && paths && (
+        <TourPlanner
+          kindSwitch={kindSwitch}
+          opened={opened}
+          savePath={savePath}
+          db={paths.db}
+          defaultDeparture={departure}
+          busy={busy}
+          run={run}
+          onWritten={async () => setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))}
+        />
+      )}
+
+      {tab === 'planner' && (kind === 'line' || !opened || !paths) && (
         <div className="work">
           <aside className="panel">
             <div className="scroll">
@@ -277,6 +285,7 @@ export default function App() {
                   <p className="muted small">
                     Herní čas savu: den {Math.floor(opened.gameTime / 1440) + 1}, {clock(opened.gameTime % 1440)}
                   </p>
+                  {kindSwitch}
                   <div className="segmented">
                     <button className={mode === 'segments' ? 'on' : ''} onClick={() => setMode('segments')}>
                       Po úsecích
@@ -500,40 +509,18 @@ export default function App() {
       )}
 
       {writeOpen && (
-        <div className="overlay" onClick={() => setWriteOpen(false)}>
-          <div className="dialog" onClick={(e) => e.stopPropagation()}>
-            <h2>Zapsat do savu</h2>
-            <p className="muted small">
-              {cityName(start)} → {cityName(route[route.length - 1]?.to ?? '')} · {route.length + 1} zastávek · {distance} km
-            </p>
-            <label>
-              Odjezd
-              <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
-            </label>
-            <label>
-              Název savu
-              <input value={lineName} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <p className="muted small">Hra musí být zavřená. Původní save zůstane beze změny, linka se zapíše do nového očíslovaného savu.</p>
-            {written ? (
-              <>
-                <p className="ok">Zapsáno do save/{written}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave).</p>
-                <div className="actions">
-                  <button onClick={() => setWriteOpen(false)}>Zavřít</button>
-                </div>
-              </>
-            ) : (
-              <div className="actions">
-                <button disabled={busy || departureMinutes === null} onClick={write}>
-                  {busy ? 'Zapisuji…' : 'Zapsat linku'}
-                </button>
-                <button className="secondary" onClick={() => setWriteOpen(false)}>
-                  Zrušit
-                </button>
-              </div>
-            )}
-          </div>
-        </div>
+        <WriteDialog
+          summary={`${cityName(start)} → ${cityName(route[route.length - 1]?.to ?? '')} · ${route.length + 1} zastávek · ${distance} km`}
+          departure={<input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />}
+          name={lineName}
+          onName={setName}
+          label="Zapsat linku"
+          canWrite={departureMinutes !== null}
+          busy={busy}
+          written={written}
+          onWrite={write}
+          onClose={() => setWriteOpen(false)}
+        />
       )}
     </div>
   )

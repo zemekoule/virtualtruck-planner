@@ -1,8 +1,12 @@
 import cityNames from './cities.json'
 import cityCountries from './city_countries.json'
+import viewpointData from './viewpoints.json'
 
 const names = cityNames as Record<string, string>
 const countries = cityCountries as Record<string, string>
+
+export type Viewpoint = { name: string; x: number; y: number; wait: number; open: { day: boolean; evening: boolean; night: boolean } }
+export const viewpoints = viewpointData as Record<string, Viewpoint>
 
 // Game country codes → ISO, the Czech names then come from Intl.
 const ISO: Record<string, string> = {
@@ -13,7 +17,7 @@ const ISO: Record<string, string> = {
 }
 const regions = new Intl.DisplayNames('cs', { type: 'region' })
 
-export const cityName = (code: string) => names[code] ?? code
+export const cityName = (code: string) => names[code] ?? viewpoints[code]?.name ?? code
 
 export function countryName(code: string): string {
   const country = countries[code]
