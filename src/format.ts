@@ -5,3 +5,13 @@ export function parseClock(text: string): number | null {
   const m = text.match(/^(\d{1,2}):(\d{2})$/)
   return m && +m[1] < 24 && +m[2] < 60 ? +m[1] * 60 + +m[2] : null
 }
+
+// Game day 0 is a Monday: the save at day 1809, 11:17 was a Thursday in the game.
+const DAYS = ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne']
+export const weekday = (gameTime: number) => DAYS[Math.floor(gameTime / 1440) % 7]
+
+// An offer departs at its time of day, today if it is still ahead, otherwise tomorrow.
+export function nextDeparture(gameTime: number, departure: number) {
+  const now = gameTime % 1440
+  return gameTime - now + departure + (departure < now ? 1440 : 0)
+}

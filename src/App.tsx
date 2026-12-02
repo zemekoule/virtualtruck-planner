@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, OfferedLine, OpenedSave, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
-import { clock, duration, parseClock } from './format'
+import { clock, duration, nextDeparture, parseClock, weekday } from './format'
 import RouteMap from './RouteMap'
 import Select, { Option } from './Select'
 import { levelOptions, Ranks, SKILLS } from './skills'
@@ -115,10 +115,9 @@ export default function App() {
   useEffect(() => {
     setOffered([])
     if (mode !== 'offers' || !start || !savePath) return
-    const now = (opened?.gameTime ?? 0) % 1440
-    const wait = (o: OfferedLine) => (o.departure - now + 1440) % 1440
+    const at = (o: OfferedLine) => nextDeparture(opened?.gameTime ?? 0, o.departure)
     call<OfferedLine[]>('save_lines', { save: savePath, city: start })
-      .then((list) => setOffered(list.sort((a, b) => wait(a) - wait(b))))
+      .then((list) => setOffered(list.sort((a, b) => at(a) - at(b))))
       .catch(fail)
   }, [mode, start, savePath, opened])
 
@@ -326,7 +325,7 @@ export default function App() {
               {opened && (
                 <>
                   <p className="muted small">
-                    Herní čas savu: den {Math.floor(opened.gameTime / 1440) + 1}, {clock(opened.gameTime % 1440)}
+                    Herní čas savu: {weekday(opened.gameTime)} {clock(opened.gameTime % 1440)}
                   </p>
                   {kindSwitch}
                   <div className="segmented">
@@ -408,7 +407,7 @@ export default function App() {
                             {o.segments.map((s) => cityName(s.to)).join(' → ')}
                             <br />
                             <span className="muted small">
-                              odjezd {clock(o.departure)} · {skillsText(o.ranks)}
+                              odjezd {weekday(nextDeparture(opened.gameTime, o.departure))} {clock(o.departure)} · {skillsText(o.ranks)}
                             </span>
                           </span>
                           <span className="muted small">
