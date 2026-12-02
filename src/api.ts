@@ -1,4 +1,5 @@
 import { invoke, isTauri } from '@tauri-apps/api/core'
+import { Ranks } from './skills'
 
 // In the app the commands go to Rust directly, in the browser to the dev server.
 export async function call<T>(cmd: string, args: object = {}): Promise<T> {
@@ -14,3 +15,4 @@ export type OpenedSave = { gameTime: number; cities: string[]; tourCities: strin
 export type Segment = { from: string; to: string; distance: number; time: number; base_time: number; ferry_time: number }
 export type Tour = { viewpoint: string; segments: Segment[] }
 export type OfferedTour = Tour & { slot: string; departure: number; satisfactionDecrease: number; lowAcceleration: number }
+export type OfferedLine = { slot: string; segments: Segment[]; departure: number; ranks: Ranks }

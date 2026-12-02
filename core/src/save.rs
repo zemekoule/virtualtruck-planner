@@ -9,7 +9,7 @@ use std::time::UNIX_EPOCH;
 /// How long the inserted offer stays in the city before the game regenerates the slot.
 const HOLD_MINUTES: u64 = 3 * 24 * 60;
 
-#[derive(Serialize, Deserialize, Clone, Copy)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Ranks {
     pub tight_schedule: u8,
@@ -44,6 +44,16 @@ pub struct OfferedTour {
     pub low_acceleration: u8,
 }
 
+/// A regular line the game currently offers in the save, with the slot it is in.
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedLine {
+    pub slot: String,
+    pub segments: Vec<Segment>,
+    pub departure: u32,
+    pub ranks: Ranks,
+}
+
 struct Slot {
     index: usize,
     name: String,
@@ -52,7 +62,7 @@ struct Slot {
 pub struct Save {
     text: String,
     pub game_time: u64,
-    slots: BTreeMap<String, Slot>,
+    slots: BTreeMap<String, Vec<Slot>>,
     tour_slots: BTreeMap<String, Vec<Slot>>,
 }
 
@@ -91,8 +101,9 @@ impl Save {
                     })
                     .collect()
             };
-            if let Some(slot) = usable(Kind::Regular).into_iter().next() {
-                slots.insert(city.to_string(), slot);
+            let lines = usable(Kind::Regular);
+            if !lines.is_empty() {
+                slots.insert(city.to_string(), lines);
             }
             let tours = usable(Kind::Tourist);
             if !tours.is_empty() {
@@ -112,18 +123,44 @@ impl Save {
         self.tour_slots.keys().cloned().collect()
     }
 
+    fn slots(&self, kind: Kind, city: &str) -> &[Slot] {
+        let map = match kind {
+            Kind::Regular => &self.slots,
+            Kind::Tourist => &self.tour_slots,
+        };
+        map.get(city).map(Vec::as_slice).unwrap_or_default()
+    }
+
     fn block(&self, slot: &str) -> regex::Captures<'_> {
         re(&format!(r"(?ms)^line_offer_data : {} \{{\n(.*?)^\}}", regex::escape(slot))).captures(&self.text).unwrap()
     }
 
     /// The tours the game offers in the city now.
     pub fn tours(&self, city: &str) -> Vec<OfferedTour> {
-        let slots = self.tour_slots.get(city).map(Vec::as_slice).unwrap_or_default();
-        slots.iter().filter_map(|slot| offered_tour(city, &slot.name, self.block(&slot.name).get(1).unwrap().as_str())).collect()
+        self.slots(Kind::Tourist, city)
+            .iter()
+            .filter_map(|slot| offered_tour(city, &slot.name, self.block(&slot.name).get(1).unwrap().as_str()))
+            .collect()
+    }
+
+    /// The regular lines the game offers in the city now.
+    pub fn lines(&self, city: &str) -> Vec<OfferedLine> {
+        self.slots(Kind::Regular, city)
+            .iter()
+            .filter_map(|slot| {
+                let offer = read_offer(city, self.block(&slot.name).get(1).unwrap().as_str())?;
+                offer.targets.iter().all(|t| t.starts_with("city.")).then(|| OfferedLine {
+                    slot: slot.name.clone(),
+                    segments: offer.segments,
+                    departure: offer.departure,
+                    ranks: offer.ranks,
+                })
+            })
+            .collect()
     }
 
     /// A tour has the viewpoint as its first target and the source city as the second. Without `slot` the offer goes into
-    /// the first replaceable slot of the source city, with it into that slot (a tour the game offers there).
+    /// the first replaceable slot of the source city, with it into that slot (an offer of the game there).
     pub fn with_offer(&self, kind: Kind, route: &[Segment], departure: u32, ranks: Ranks, slot: Option<&str>) -> Result<String, String> {
         let source = &route.first().ok_or("Prázdná trasa.")?.from;
         if departure >= 24 * 60 {
@@ -132,15 +169,14 @@ impl Save {
         if [ranks.tight_schedule, ranks.satisfaction_decrease, ranks.low_acceleration].iter().any(|r| *r > 3) {
             return Err("Stupeň dovednosti musí být 0–3.".into());
         }
-        let slot = match kind {
-            Kind::Regular => self.slots.get(source).ok_or_else(|| format!("Ve městě {source} není linka, kterou jde nahradit.")),
-            Kind::Tourist => {
-                let slots = self.tour_slots.get(source).map(Vec::as_slice).unwrap_or_default();
-                match slot {
-                    Some(name) => slots.iter().find(|s| s.name == name).ok_or_else(|| format!("Zájezd {name} ve městě {source} v savu není.")),
-                    None => slots.first().ok_or_else(|| format!("Ve městě {source} není zájezd, který jde nahradit.")),
-                }
-            }
+        let what = match kind {
+            Kind::Regular => "linka",
+            Kind::Tourist => "zájezd",
+        };
+        let slots = self.slots(kind, source);
+        let slot = match slot {
+            Some(name) => slots.iter().find(|s| s.name == name).ok_or_else(|| format!("Nabídka {name} ve městě {source} v savu není.")),
+            None => slots.first().ok_or_else(|| format!("Ve městě {source} není {what}, kterou jde nahradit.")),
         }?;
         let until = self.game_time + HOLD_MINUTES;
 
@@ -165,37 +201,61 @@ impl Save {
     }
 }
 
-fn offered_tour(city: &str, slot: &str, block: &str) -> Option<OfferedTour> {
+/// An offer as the game wrote it: targets with their prefix (`city.`, `viewpoints.`) and the segments to them.
+struct Offer {
+    targets: Vec<String>,
+    segments: Vec<Segment>,
+    departure: u32,
+    ranks: Ranks,
+}
+
+fn read_offer(city: &str, block: &str) -> Option<Offer> {
     let value = |key: &str, i: usize| -> Option<String> {
         re(&format!(r"(?m)^ {}\[{i}\]: (\S+)$", regex::escape(key))).captures(block).map(|c| c[1].trim_matches('"').to_string())
     };
-    let viewpoint = value("saved_targets", 0)?.strip_prefix("viewpoints.")?.to_string();
-    if value("saved_targets", 1)?.strip_prefix("city.")? != city {
+    let field = |key: &str| re(&format!(r"(?m)^ {key}: (\d+)$")).captures(block).and_then(|c| c[1].parse::<u32>().ok());
+    let number = |key: &str, i: usize| value(key, i)?.parse::<u32>().ok();
+    let rank = |key: &str| u8::try_from(field(key)?).ok();
+    let targets: Vec<String> = (0..field("saved_targets")? as usize).map(|i| value("saved_targets", i)).collect::<Option<_>>()?;
+    let mut segments = Vec::new();
+    let mut from = city.to_string();
+    for (i, target) in targets.iter().enumerate() {
+        let to = target.split_once('.')?.1.to_string();
+        segments.push(Segment {
+            from: std::mem::replace(&mut from, to.clone()),
+            to,
+            distance: number("targets_distances", i)?,
+            time: number("targets_times", i)?,
+            base_time: number("targets_base_times", i)?,
+            ferry_time: number("targets_ferry_times", i)?,
+        });
+    }
+    Some(Offer {
+        targets,
+        segments,
+        departure: field("departure_time_of_day")?,
+        ranks: Ranks {
+            tight_schedule: rank("tight_schedule_rank")?,
+            satisfaction_decrease: rank("satisfaction_decrease_rank")?,
+            low_acceleration: rank("low_acceleration_rank")?,
+        },
+    })
+}
+
+fn offered_tour(city: &str, slot: &str, block: &str) -> Option<OfferedTour> {
+    let offer = read_offer(city, block)?;
+    let [viewpoint, back] = offer.targets.as_slice() else { return None };
+    let viewpoint = viewpoint.strip_prefix("viewpoints.")?.to_string();
+    if back.strip_prefix("city.")? != city {
         return None;
     }
-    let number = |key: &str, i: usize| value(key, i)?.parse::<u32>().ok();
-    let segments = [(city, viewpoint.as_str()), (viewpoint.as_str(), city)]
-        .iter()
-        .enumerate()
-        .map(|(i, (from, to))| {
-            Some(Segment {
-                from: from.to_string(),
-                to: to.to_string(),
-                distance: number("targets_distances", i)?,
-                time: number("targets_times", i)?,
-                base_time: number("targets_base_times", i)?,
-                ferry_time: number("targets_ferry_times", i)?,
-            })
-        })
-        .collect::<Option<Vec<_>>>()?;
-    let field = |key: &str| re(&format!(r"(?m)^ {key}: (\d+)$")).captures(block).and_then(|c| c[1].parse::<u32>().ok());
     Some(OfferedTour {
         slot: slot.to_string(),
         viewpoint,
-        segments,
-        departure: field("departure_time_of_day")?,
-        satisfaction_decrease: u8::try_from(field("satisfaction_decrease_rank")?).ok()?,
-        low_acceleration: u8::try_from(field("low_acceleration_rank")?).ok()?,
+        segments: offer.segments,
+        departure: offer.departure,
+        satisfaction_decrease: offer.ranks.satisfaction_decrease,
+        low_acceleration: offer.ranks.low_acceleration,
     })
 }
 
@@ -322,9 +382,10 @@ economy : _nameless.1 {
 }
 bus_stop : bus_stop.city.poznan {
  discovered: true
- lines_offer: 2
+ lines_offer: 3
  lines_offer[0]: _nameless.a
  lines_offer[1]: _nameless.b
+ lines_offer[2]: _nameless.d
 }
 line_offer_data : _nameless.a {
  type: tourist
@@ -358,12 +419,43 @@ line_offer_data : _nameless.b {
  saved_targets[0]: \"city.berlin\"
  targets_distances: 1
  targets_distances[0]: 270
+ targets_times: 1
+ targets_times[0]: 300
+ targets_ferry_times: 1
+ targets_ferry_times[0]: 0
+ targets_base_times: 1
+ targets_base_times[0]: 280
  departure_time_of_day: 120
  bus_name: man_lions
  expiration_time: 2581000
  tight_schedule_rank: 2
  satisfaction_decrease_rank: 1
  low_acceleration_rank: 0
+}
+line_offer_data : _nameless.d {
+ type: regular
+ source: bus_stop.city.poznan
+ saved_targets: 2
+ saved_targets[0]: \"city.wroclaw\"
+ saved_targets[1]: \"city.prague\"
+ targets_distances: 2
+ targets_distances[0]: 180
+ targets_distances[1]: 280
+ targets_times: 2
+ targets_times[0]: 190
+ targets_times[1]: 200
+ targets_ferry_times: 2
+ targets_ferry_times[0]: 0
+ targets_ferry_times[1]: 0
+ targets_base_times: 2
+ targets_base_times[0]: 180
+ targets_base_times[1]: 190
+ departure_time_of_day: 600
+ bus_name: setra
+ expiration_time: 2583000
+ tight_schedule_rank: 0
+ satisfaction_decrease_rank: 3
+ low_acceleration_rank: 1
 }
 bus_stop : bus_stop.city.wroclaw {
  discovered: true
@@ -390,11 +482,17 @@ economy_event : _nameless.e2 {
  unit_link: company.volatile.x
  param: 0
 }
+economy_event : _nameless.e3 {
+ time: 2583000
+ unit_link: bus_stop.city.poznan
+ param: 2
+}
 economy_event_queue : _nameless.q {
- data: 3
+ data: 4
  data[0]: _nameless.e1
  data[1]: _nameless.e0
  data[2]: _nameless.e2
+ data[3]: _nameless.e3
 }
 }
 ";
@@ -432,7 +530,7 @@ economy_event_queue : _nameless.q {
         // The regular offer and its event stay.
         assert!(text.contains("economy_event : _nameless.e1 {\n time: 2581000\n"));
         assert!(text.contains(" type: regular\n source: bus_stop.city.poznan\n saved_targets: 1\n"));
-        assert!(text.contains(" data[0]: _nameless.e1\n data[1]: _nameless.e2\n data[2]: _nameless.e0\n"));
+        assert!(text.contains(" data[0]: _nameless.e1\n data[1]: _nameless.e2\n data[2]: _nameless.e3\n data[3]: _nameless.e0\n"));
     }
 
     #[test]
@@ -510,8 +608,34 @@ economy_event_queue : _nameless.q {
         );
         assert!(text.contains(&expected), "{text}");
         assert!(text.contains(&format!("economy_event : _nameless.e1 {{\n time: {until}\n")));
-        assert!(text.contains(" data[0]: _nameless.e0\n data[1]: _nameless.e2\n data[2]: _nameless.e1\n"));
+        assert!(text.contains(" data[0]: _nameless.e0\n data[1]: _nameless.e2\n data[2]: _nameless.e3\n data[3]: _nameless.e1\n"));
         assert!(text.contains("line_offer_data : _nameless.a {\n type: tourist\n source: bus_stop.city.poznan\n saved_targets: 2\n saved_targets[0]: \"viewpoints.plmalbork\"\n"));
+    }
+
+    #[test]
+    fn reads_lines_the_game_offers() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let lines = save.lines("poznan");
+        assert_eq!(lines.iter().map(|l| l.slot.as_str()).collect::<Vec<_>>(), ["_nameless.b", "_nameless.d"]);
+        assert_eq!(lines[1].segments, vec![segment("poznan", "wroclaw", 180, 190), segment("wroclaw", "prague", 280, 200)]);
+        assert_eq!(lines[1].departure, 600);
+        assert_eq!(lines[1].ranks, Ranks { tight_schedule: 0, satisfaction_decrease: 3, low_acceleration: 1 });
+        assert_eq!(lines[0].ranks.tight_schedule, 2);
+        assert!(save.lines("wroclaw").is_empty());
+    }
+
+    #[test]
+    fn writes_line_into_the_chosen_slot_only() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let route = save.lines("poznan").remove(1).segments;
+        let text = save.with_offer(Kind::Regular, &route, 480, RANKS, Some("_nameless.d")).unwrap();
+        let until = 2580990 + HOLD_MINUTES;
+        assert!(text.contains(&format!(" departure_time_of_day: 480\n bus_name: setra\n expiration_time: {until}\n tight_schedule_rank: 1\n")));
+        assert!(text.contains(&format!("economy_event : _nameless.e3 {{\n time: {until}\n")));
+        // The first regular offer stays.
+        assert!(text.contains(" saved_targets[0]: \"city.berlin\"\n"));
+        assert!(text.contains("economy_event : _nameless.e1 {\n time: 2581000\n"));
+        assert!(save.with_offer(Kind::Regular, &route, 480, RANKS, Some("_nameless.a")).unwrap_err().contains("_nameless.a"));
     }
 
     #[test]

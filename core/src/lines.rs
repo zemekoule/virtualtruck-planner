@@ -123,13 +123,21 @@ impl Segments {
     }
 
     pub fn route(&self, rank: u8, cities: &[String]) -> Result<Vec<Segment>, String> {
+        self.route_with(rank, cities, &[])
+    }
+
+    /// `known` segments (an offer in the save, not yet in the database) go before the database.
+    pub fn route_with(&self, rank: u8, cities: &[String], known: &[Segment]) -> Result<Vec<Segment>, String> {
         if cities.len() < 2 {
             return Err("Trasa potřebuje aspoň dvě města.".into());
         }
         cities
             .windows(2)
             .map(|w| {
-                self.get(rank, &w[0], &w[1])
+                known
+                    .iter()
+                    .find(|s| s.from == w[0] && s.to == w[1])
+                    .or_else(|| self.get(rank, &w[0], &w[1]))
                     .cloned()
                     .ok_or_else(|| format!("Úsek {} → {} s náročností jízdního řádu {rank} v databázi není.", w[0], w[1]))
             })
@@ -182,5 +190,13 @@ mod tests {
         assert!(s.route(1, &["prague".into(), "dresden".into(), "berlin".into()]).unwrap_err().contains("dresden → berlin"));
         assert!(s.route(0, &["prague".into(), "berlin".into()]).unwrap_err().contains("prague → berlin"));
         assert!(s.route(0, &["prague".into()]).is_err());
+    }
+
+    #[test]
+    fn known_segments_go_before_the_database() {
+        let s = Segments::parse(DB).unwrap();
+        let known = [Segment { from: "berlin".into(), to: "hamburg".into(), distance: 290, time: 200, base_time: 190, ferry_time: 0 }];
+        let route = s.route_with(0, &["prague".into(), "dresden".into(), "berlin".into(), "hamburg".into()], &known).unwrap();
+        assert_eq!(route.iter().map(|x| x.distance).collect::<Vec<_>>(), [150, 190, 290]);
     }
 }

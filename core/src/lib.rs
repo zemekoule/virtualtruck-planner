@@ -57,7 +57,7 @@ struct ToursArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SaveToursArgs {
+struct SaveCityArgs {
     save: PathBuf,
     city: String,
 }
@@ -82,6 +82,16 @@ struct RouteArgs {
     db: PathBuf,
     tight_schedule: u8,
     cities: Vec<String>,
+    #[serde(flatten)]
+    offer: OfferArgs,
+}
+
+/// A line the game offers in the save (its slot): its segments go before the database.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfferArgs {
+    save: Option<PathBuf>,
+    slot: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -104,15 +114,24 @@ fn routes_path() -> Result<PathBuf, String> {
     routes::default_path().ok_or_else(|| "Není kam ukládat trasy.".to_string())
 }
 
+/// With `slot` (a line the game offers in the save) the line replaces that offer.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WriteArgs {
     save: PathBuf,
     db: PathBuf,
+    slot: Option<String>,
     cities: Vec<String>,
     departure: u32,
     ranks: save::Ranks,
     name: String,
+}
+
+fn offer_segments(save: &save::Save, slot: &str, cities: &[String], tight_schedule: u8) -> Result<Vec<lines::Segment>, String> {
+    let city = cities.first().ok_or("Prázdná trasa.")?;
+    let offer = save.lines(city).into_iter().find(|l| l.slot == slot).ok_or_else(|| format!("Linka {slot} už v savu není."))?;
+    // The offer's times hold only for its own tight schedule level.
+    Ok(if offer.ranks.tight_schedule == tight_schedule { offer.segments } else { Vec::new() })
 }
 
 fn args<T: for<'de> Deserialize<'de>>(value: Value) -> Result<T, String> {
@@ -154,7 +173,11 @@ impl Planner {
             }
             "route" => {
                 let a: RouteArgs = args(value)?;
-                self.with_db(&a.db, |db| Ok(json!(db.lines.route(a.tight_schedule, &a.cities)?)))
+                let known = match (&a.offer.save, &a.offer.slot) {
+                    (Some(save), Some(slot)) => offer_segments(&save::open(save)?, slot, &a.cities, a.tight_schedule)?,
+                    _ => Vec::new(),
+                };
+                self.with_db(&a.db, |db| Ok(json!(db.lines.route_with(a.tight_schedule, &a.cities, &known)?)))
             }
             "find_route" => {
                 let a: FindArgs = args(value)?;
@@ -186,13 +209,22 @@ impl Planner {
             }
             "write_line" => {
                 let a: WriteArgs = args(value)?;
-                let route = self.with_db(&a.db, |db| db.lines.route(a.ranks.tight_schedule, &a.cities))?;
-                let text = save::open(&a.save)?.with_offer(save::Kind::Regular, &route, a.departure, a.ranks, None)?;
+                let save = save::open(&a.save)?;
+                let known = match &a.slot {
+                    Some(slot) => offer_segments(&save, slot, &a.cities, a.ranks.tight_schedule)?,
+                    None => Vec::new(),
+                };
+                let route = self.with_db(&a.db, |db| db.lines.route_with(a.ranks.tight_schedule, &a.cities, &known))?;
+                let text = save.with_offer(save::Kind::Regular, &route, a.departure, a.ranks, a.slot.as_deref())?;
                 let written = save::write_new(&a.save, &text, &a.name)?;
                 Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
             }
+            "save_lines" => {
+                let a: SaveCityArgs = args(value)?;
+                Ok(json!(save::open(&a.save)?.lines(&a.city)))
+            }
             "save_tours" => {
-                let a: SaveToursArgs = args(value)?;
+                let a: SaveCityArgs = args(value)?;
                 Ok(json!(save::open(&a.save)?.tours(&a.city)))
             }
             "tours_from" => {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { call, OpenedSave, SaveEntry, Segment } from './api'
+import { call, OfferedLine, OpenedSave, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
 import { clock, duration, parseClock } from './format'
 import RouteMap from './RouteMap'
@@ -13,7 +13,7 @@ const STOP_MINUTES = 15
 
 type Paths = { ets2Dir: string; db: string }
 type SavedRoute = { name: string; cities: string[]; ranks: Ranks }
-type Mode = 'segments' | 'search'
+type Mode = 'offers' | 'segments' | 'search'
 type Tab = 'planner' | 'routes' | 'settings'
 type Kind = 'line' | 'tour'
 
@@ -42,8 +42,11 @@ export default function App() {
   const [route, setRoute] = useState<Segment[]>([])
   const [start, setStart] = useState('')
   const [next, setNext] = useState<Segment[]>([])
-  const [mode, setMode] = useState<Mode>('segments')
+  const [mode, setMode] = useState<Mode>('offers')
   const [target, setTarget] = useState('')
+  const [offered, setOffered] = useState<OfferedLine[]>([])
+  // A line offered in the save keeps its slot: writing replaces that very offer.
+  const [offer, setOffer] = useState<OfferedLine | null>(null)
   const [dbCities, setDbCities] = useState<string[]>([])
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [preview, setPreview] = useState('')
@@ -82,6 +85,7 @@ export default function App() {
   useEffect(() => {
     setOpened(null)
     setStart('')
+    setOffer(null)
     setRoute([])
     setWritten('')
     if (!savePath) return
@@ -107,6 +111,12 @@ export default function App() {
       .catch(fail)
   }, [mode, paths?.db, ranks.tightSchedule])
 
+
+  useEffect(() => {
+    setOffered([])
+    if (mode !== 'offers' || !start || !savePath) return
+    call<OfferedLine[]>('save_lines', { save: savePath, city: start }).then(setOffered).catch(fail)
+  }, [mode, start, savePath])
 
   const last = route.length ? route[route.length - 1].to : start
   useEffect(() => {
@@ -164,6 +174,7 @@ export default function App() {
       const segments = await call<Segment[]>('route', { db: paths!.db, tightSchedule: saved.ranks.tightSchedule, cities: saved.cities })
       setRanks(saved.ranks)
       setStart(saved.cities[0])
+      setOffer(null)
       setRoute(segments)
       setWritten('')
       setName(saved.name)
@@ -172,6 +183,8 @@ export default function App() {
 
   const saveRoute = () =>
     run(async () => {
+      // A saved route is loaded from the database; the offer's segments may not be in it yet.
+      if (offer) setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
       await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
     })
@@ -188,6 +201,7 @@ export default function App() {
       const res = await call<{ folder: string }>('write_line', {
         save: savePath,
         db: paths.db,
+        slot: offer?.slot,
         cities: [start, ...route.map((s) => s.to)],
         departure: departureMinutes,
         ranks,
@@ -201,17 +215,42 @@ export default function App() {
 
   const chooseStart = (city: string) => {
     setStart(city)
+    setOffer(null)
     setRoute([])
+    setName('')
+    setWritten('')
+  }
+
+  const chooseOffer = (o: OfferedLine) => {
+    setOffer(o)
+    setRoute(o.segments)
+    setRanks(o.ranks)
+    setDeparture(clock(o.departure))
     setName('')
     setWritten('')
   }
 
   const setRank = (key: keyof Ranks, value: number) => {
     setRanks({ ...ranks, [key]: value })
-    // Segment times differ per tight schedule level, the route has to be built again.
-    if (key === 'tightSchedule') setRoute([])
     setWritten('')
+    if (key !== 'tightSchedule' || !route.length) return
+    // Segment times differ per tight schedule level, the route has to be built again.
+    run(async () => {
+      try {
+        setRoute(
+          await call<Segment[]>('route', { db: paths!.db, tightSchedule: value, cities, save: savePath, slot: offer?.slot }),
+        )
+      } catch (e) {
+        setRoute([])
+        throw e
+      }
+    })
   }
+
+  const skillsText = (r: Ranks) =>
+    SKILLS.filter(({ key }) => r[key])
+      .map(({ key, label }) => `${label} ${r[key]}`)
+      .join(' · ') || 'bez dovedností'
 
   const kindSwitch = (
     <div className="segmented">
@@ -287,6 +326,9 @@ export default function App() {
                   </p>
                   {kindSwitch}
                   <div className="segmented">
+                    <button className={mode === 'offers' ? 'on' : ''} onClick={() => setMode('offers')}>
+                      Nabídky hry
+                    </button>
                     <button className={mode === 'segments' ? 'on' : ''} onClick={() => setMode('segments')}>
                       Po úsecích
                     </button>
@@ -313,7 +355,7 @@ export default function App() {
                           <Select value={String(ranks[key])} options={levelOptions} onChange={(v) => setRank(key, +v)} />
                         </label>
                       ))}
-                      <p className="muted small">Změna jízdních řádů smaže trasu, časy úseků se liší.</p>
+                      <p className="muted small">Změna jízdních řádů přepočítá časy úseků z databáze, když tam úsek chybí, trasu smaže.</p>
                     </div>
                   )}
 
@@ -344,6 +386,36 @@ export default function App() {
                     </div>
                   )}
 
+                  {mode === 'offers' && start && offered.length === 0 && !busy && (
+                    <p className="muted small">Hra teď v tomto městě žádnou linku nenabízí.</p>
+                  )}
+                  {mode === 'offers' && offered.length > 0 && (
+                    <>
+                      <h3>Linky, které hra teď ve městě nabízí</h3>
+                      {offered.map((o) => (
+                        <button
+                          key={o.slot}
+                          className={o.slot === offer?.slot ? 'option on' : 'option'}
+                          onMouseEnter={() => setPreview(o.segments[o.segments.length - 1].to)}
+                          onMouseLeave={() => setPreview('')}
+                          onClick={() => chooseOffer(o)}
+                        >
+                          <span>
+                            {o.segments.map((s) => cityName(s.to)).join(' → ')}
+                            <br />
+                            <span className="muted small">
+                              odjezd {clock(o.departure)} · {skillsText(o.ranks)}
+                            </span>
+                          </span>
+                          <span className="muted small">
+                            {o.segments.reduce((sum, s) => sum + s.distance, 0)} km ·{' '}
+                            {duration(o.segments.reduce((sum, s) => sum + s.time, 0) + (o.segments.length - 1) * STOP_MINUTES)}
+                          </span>
+                        </button>
+                      ))}
+                    </>
+                  )}
+
                   {start && (
                     <ul className="stops">
                       <li>
@@ -368,7 +440,7 @@ export default function App() {
                     </ul>
                   )}
 
-                  {start && (
+                  {start && mode !== 'offers' && (
                     <>
                       <h3>Další zastávka z {cityName(last)}</h3>
                       {next.length === 0 && <p className="muted small">Z tohoto města nevede v databázi žádný úsek.</p>}
