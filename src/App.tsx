@@ -115,8 +115,12 @@ export default function App() {
   useEffect(() => {
     setOffered([])
     if (mode !== 'offers' || !start || !savePath) return
-    call<OfferedLine[]>('save_lines', { save: savePath, city: start }).then(setOffered).catch(fail)
-  }, [mode, start, savePath])
+    const now = (opened?.gameTime ?? 0) % 1440
+    const wait = (o: OfferedLine) => (o.departure - now + 1440) % 1440
+    call<OfferedLine[]>('save_lines', { save: savePath, city: start })
+      .then((list) => setOffered(list.sort((a, b) => wait(a) - wait(b))))
+      .catch(fail)
+  }, [mode, start, savePath, opened])
 
   const last = route.length ? route[route.length - 1].to : start
   useEffect(() => {
