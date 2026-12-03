@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { QueuedItem } from './api'
+import { cityName } from './cities'
 import { clock, weekday } from './format'
 
 type Props = {
@@ -12,6 +13,8 @@ type Props = {
   onWrite: () => void
   onClose: () => void
 }
+
+const stops = (item: QueuedItem) => (item.kind === 'line' ? item.cities : [item.city, item.viewpoint, item.city])
 
 export default function WriteDialog({ items, onRemove, name, onName, busy, written, onWrite, onClose }: Props) {
   useEffect(() => {
@@ -28,10 +31,13 @@ export default function WriteDialog({ items, onRemove, name, onName, busy, writt
           {items.map((item, i) => (
             <li key={i}>
               <span className="dot" />
-              {item.label}
-              <span className="muted small">
-                odjezd {weekday(item.departureAt)} {clock(item.departureAt)} · příjezd {weekday(item.arrivalAt)} {clock(item.arrivalAt)}
-              </span>
+              <div className="item">
+                {item.label}
+                <div className="muted small">{stops(item).map(cityName).join(' → ')}</div>
+                <div className="muted small">
+                  odjezd {weekday(item.departureAt)} {clock(item.departureAt)} · příjezd {weekday(item.arrivalAt)} {clock(item.arrivalAt)}
+                </div>
+              </div>
               {!written && (
                 <button className="link remove" title="Odebrat ze zápisu" onClick={() => onRemove(i)}>
                   ✕

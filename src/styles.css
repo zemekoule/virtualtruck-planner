@@ -505,3 +505,8 @@ button.danger {
   flex: 1;
   min-width: 0;
 }
+
+.stops .item {
+  flex: 1;
+  min-width: 0;
+}
