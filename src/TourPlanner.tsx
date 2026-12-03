@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useState } from 'react'
 import { call, OfferedTour, OpenedSave, QueuedItem, Tour } from './api'
 import { byName, cityName, countryName, Viewpoint, viewpoints } from './cities'
-import { clock, duration, parseClock } from './format'
+import { clock, duration, nextDeparture, parseClock, weekday } from './format'
 import RouteMap from './RouteMap'
 import Select from './Select'
 import { levelOptions, Ranks, TOUR_SKILLS } from './skills'
@@ -79,7 +79,8 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const [there, back] = chosen?.segments ?? []
   const wait = info?.wait ?? 0
   const departureMinutes = parseClock(departure)
-  const arrival = departureMinutes !== null && there ? departureMinutes + there.time : null
+  const arrival = departureMinutes !== null && there ? nextDeparture(opened.gameTime, departureMinutes) + there.time : null
+  const at = (minutes: number) => `${weekday(minutes)} ${clock(minutes)}`
   const closed = arrival !== null && info && !info.open[period(arrival)]
   const distance = chosen ? there.distance + back.distance : 0
   const driving = chosen ? there.time + wait + back.time : 0
@@ -261,7 +262,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
                 <li>
                   <span className="dot viewpoint" />
                   {cityName(vp)}
-                  <span className="muted small">{arrival !== null ? `příjezd ${clock(arrival)}` : ''}</span>
+                  <span className="muted small">{arrival !== null ? `příjezd ${at(arrival)}` : ''}</span>
                 </li>
                 <li className="leg muted small">
                   {info ? `pobyt ${duration(wait)} · ${openText(info.open)}` : 'pobyt a otevírací dobu neznáme'}
@@ -274,7 +275,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
                 <li>
                   <span className="dot" />
                   {cityName(start)}
-                  <span className="muted small">{arrival !== null ? `příjezd ${clock(arrival + wait + back.time)}` : ''}</span>
+                  <span className="muted small">{arrival !== null ? `příjezd ${at(arrival + wait + back.time)}` : ''}</span>
                 </li>
               </ul>
             </>

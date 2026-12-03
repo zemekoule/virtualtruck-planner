@@ -147,6 +147,7 @@ export default function App() {
   const distance = route.reduce((sum, s) => sum + s.distance, 0)
   const driving = route.reduce((sum, s) => sum + s.time, 0) + Math.max(route.length - 1, 0) * STOP_MINUTES
   const departureMinutes = parseClock(departure)
+  const arrival = opened && departureMinutes !== null ? nextDeparture(opened.gameTime, departureMinutes) + driving : null
 
   async function run(task: () => Promise<void>) {
     setError('')
@@ -445,6 +446,7 @@ export default function App() {
                           <span className="muted small">
                             {s.distance} km · {duration(s.time)}
                             {s.ferry_time ? ` · trajekt ${duration(s.ferry_time)}` : ''}
+                            {i === route.length - 1 && arrival !== null ? ` · příjezd ${weekday(arrival)} ${clock(arrival)}` : ''}
                           </span>
                           {i === route.length - 1 && (
                             <button className="link remove" title="Odebrat zastávku" onClick={() => setRoute(route.slice(0, -1))}>
@@ -518,6 +520,14 @@ export default function App() {
                     <b>{duration(driving)}</b>
                     <span>jízdní řád</span>
                   </div>
+                  {arrival !== null && (
+                    <div>
+                      <b>
+                        {weekday(arrival)} {clock(arrival)}
+                      </b>
+                      <span>příjezd</span>
+                    </div>
+                  )}
                 </div>
                 <div className="actions">
                   <button disabled={!lineItem || inQueue(lineItem)} onClick={() => lineItem && enqueue(lineItem)}>
