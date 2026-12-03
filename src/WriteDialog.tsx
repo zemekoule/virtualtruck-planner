@@ -30,7 +30,7 @@ export default function WriteDialog({ items, onRemove, name, onName, busy, writt
               <span className="dot" />
               {item.label}
               <span className="muted small">
-                odjezd {weekday(item.departureAt)} {clock(item.departureAt)}
+                odjezd {weekday(item.departureAt)} {clock(item.departureAt)} · příjezd {weekday(item.arrivalAt)} {clock(item.arrivalAt)}
               </span>
               {!written && (
                 <button className="link remove" title="Odebrat ze zápisu" onClick={() => onRemove(i)}>

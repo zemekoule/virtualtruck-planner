@@ -19,5 +19,5 @@ export type OfferedLine = { slot: string; segments: Segment[]; departure: number
 export type WriteItem =
   | { kind: 'line'; cities: string[]; slot?: string; departure: number; ranks: Ranks }
   | { kind: 'tour'; city: string; viewpoint: string; slot?: string; departure: number; ranks: Ranks }
-// `departureAt` (game minutes) is the day the player plans, the save only keeps the time of day.
-export type QueuedItem = WriteItem & { label: string; departureAt: number }
+// `departureAt` and `arrivalAt` (game minutes) are what the player plans, the save only keeps the time of day of the departure.
+export type QueuedItem = WriteItem & { label: string; departureAt: number; arrivalAt: number }

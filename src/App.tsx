@@ -227,7 +227,16 @@ export default function App() {
   const lineItem: QueuedItem | null =
     departureMinutes === null || departureAt === null
       ? null
-      : { kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, departureAt, ranks }
+      : {
+          kind: 'line',
+          label: lineName,
+          cities,
+          slot: offer?.slot,
+          departure: departureMinutes,
+          departureAt,
+          arrivalAt: departureAt + driving,
+          ranks,
+        }
 
   // The game shows an arrow in a save name as "?"; older saved routes still have one in their name.
   const defaultSaveName = queue.map((i) => i.label).join(' + ').replaceAll('→', '-')
@@ -238,7 +247,7 @@ export default function App() {
       const res = await call<{ folder: string }>('write', {
         save: savePath,
         db: paths.db,
-        items: queue.map(({ label: _, departureAt: __, ...item }) => item),
+        items: queue.map(({ label: _, departureAt: __, arrivalAt: ___, ...item }) => item),
         name: saveName || defaultSaveName,
       })
       setWritten(res.folder)

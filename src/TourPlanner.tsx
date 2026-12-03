@@ -113,6 +113,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
           slot: chosen.slot,
           departure: departureMinutes,
           departureAt: nextDeparture(opened.gameTime, departureMinutes),
+          arrivalAt: nextDeparture(opened.gameTime, departureMinutes) + driving,
           ranks,
         }
       : null
