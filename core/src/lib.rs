@@ -62,20 +62,6 @@ struct SaveCityArgs {
     city: String,
 }
 
-/// With `slot` (a tour the game offers in the save) the segments come from that offer, otherwise from the database.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct WriteTourArgs {
-    save: PathBuf,
-    db: PathBuf,
-    city: String,
-    viewpoint: String,
-    slot: Option<String>,
-    departure: u32,
-    ranks: save::Ranks,
-    name: String,
-}
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RouteArgs {
@@ -114,16 +100,22 @@ fn routes_path() -> Result<PathBuf, String> {
     routes::default_path().ok_or_else(|| "Není kam ukládat trasy.".to_string())
 }
 
-/// With `slot` (a line the game offers in the save) the line replaces that offer.
+/// A line or a tour to write. With `slot` (an offer of the game in the save) it replaces that offer and takes its segments.
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Item {
+    #[serde(rename_all = "camelCase")]
+    Line { cities: Vec<String>, slot: Option<String>, departure: u32, ranks: save::Ranks },
+    #[serde(rename_all = "camelCase")]
+    Tour { city: String, viewpoint: String, slot: Option<String>, departure: u32, ranks: save::Ranks },
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WriteArgs {
     save: PathBuf,
     db: PathBuf,
-    slot: Option<String>,
-    cities: Vec<String>,
-    departure: u32,
-    ranks: save::Ranks,
+    items: Vec<Item>,
     name: String,
 }
 
@@ -207,16 +199,11 @@ impl Planner {
                 routes::delete(&routes_path()?, &name)?;
                 Ok(Value::Null)
             }
-            "write_line" => {
+            "write" => {
                 let a: WriteArgs = args(value)?;
                 let save = save::open(&a.save)?;
-                let known = match &a.slot {
-                    Some(slot) => offer_segments(&save, slot, &a.cities, a.ranks.tight_schedule)?,
-                    None => Vec::new(),
-                };
-                let route = self.with_db(&a.db, |db| db.lines.route_with(a.ranks.tight_schedule, &a.cities, &known))?;
-                let text = save.with_offer(save::Kind::Regular, &route, a.departure, a.ranks, a.slot.as_deref())?;
-                let written = save::write_new(&a.save, &text, &a.name)?;
+                let offers = a.items.iter().map(|item| self.new_offer(&save, &a.db, item)).collect::<Result<Vec<_>, _>>()?;
+                let written = save::write_new(&a.save, &save.with_offers(&offers)?, &a.name)?;
                 Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
             }
             "save_lines" => {
@@ -231,26 +218,35 @@ impl Planner {
                 let a: ToursArgs = args(value)?;
                 self.with_db(&a.db, |db| Ok(json!(db.tours.from(&a.city))))
             }
-            "write_tour" => {
-                let a: WriteTourArgs = args(value)?;
-                let save = save::open(&a.save)?;
-                let tour = match &a.slot {
-                    Some(slot) => save
-                        .tours(&a.city)
-                        .into_iter()
-                        .find(|t| &t.slot == slot && t.viewpoint == a.viewpoint)
-                        .map(|t| t.segments)
-                        .ok_or_else(|| format!("Zájezd k památce {} už v savu není.", a.viewpoint))?,
-                    None => self.with_db(&a.db, |db| db.tours.trip(&a.city, &a.viewpoint))?,
-                };
-                // The game never gives a tour a tight schedule, its times are only known without it.
-                let ranks = save::Ranks { tight_schedule: 0, ..a.ranks };
-                let text = save.with_offer(save::Kind::Tourist, &tour, a.departure, ranks, a.slot.as_deref())?;
-                let written = save::write_new(&a.save, &text, &a.name)?;
-                Ok(json!({ "folder": written.file_name().map(|n| n.to_string_lossy().into_owned()) }))
-            }
             _ => Err(format!("Neznámý příkaz {cmd}.")),
         }
+    }
+
+    fn new_offer(&self, save: &save::Save, db: &Path, item: &Item) -> Result<save::NewOffer, String> {
+        Ok(match item {
+            Item::Line { cities, slot, departure, ranks } => {
+                let known = match slot {
+                    Some(slot) => offer_segments(save, slot, cities, ranks.tight_schedule)?,
+                    None => Vec::new(),
+                };
+                let route = self.with_db(db, |db| db.lines.route_with(ranks.tight_schedule, cities, &known))?;
+                save::NewOffer { kind: save::Kind::Regular, route, departure: *departure, ranks: *ranks, slot: slot.clone() }
+            }
+            Item::Tour { city, viewpoint, slot, departure, ranks } => {
+                let route = match slot {
+                    Some(slot) => save
+                        .tours(city)
+                        .into_iter()
+                        .find(|t| &t.slot == slot && &t.viewpoint == viewpoint)
+                        .map(|t| t.segments)
+                        .ok_or_else(|| format!("Zájezd k památce {viewpoint} už v savu není."))?,
+                    None => self.with_db(db, |db| db.tours.trip(city, viewpoint))?,
+                };
+                // The game never gives a tour a tight schedule, its times are only known without it.
+                let ranks = save::Ranks { tight_schedule: 0, ..*ranks };
+                save::NewOffer { kind: save::Kind::Tourist, route, departure: *departure, ranks, slot: slot.clone() }
+            }
+        })
     }
 
     fn with_db<T>(&self, path: &Path, f: impl FnOnce(&Db) -> Result<T, String>) -> Result<T, String> {

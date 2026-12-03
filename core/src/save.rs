@@ -54,6 +54,15 @@ pub struct OfferedLine {
     pub ranks: Ranks,
 }
 
+/// An offer to write; without `slot` it goes into the first slot of the source city no other offer of the same write takes.
+pub struct NewOffer {
+    pub kind: Kind,
+    pub route: Vec<Segment>,
+    pub departure: u32,
+    pub ranks: Ranks,
+    pub slot: Option<String>,
+}
+
 struct Slot {
     index: usize,
     name: String,
@@ -157,6 +166,41 @@ impl Save {
                 })
             })
             .collect()
+    }
+
+    /// Every offer replaces a different slot.
+    pub fn with_offers(&self, offers: &[NewOffer]) -> Result<String, String> {
+        if offers.is_empty() {
+            return Err("Není co zapsat.".into());
+        }
+        // Chosen slots are taken first, whatever their order.
+        let mut used = HashSet::new();
+        for slot in offers.iter().filter_map(|o| o.slot.as_ref()) {
+            if !used.insert(slot.clone()) {
+                return Err(format!("Nabídka {slot} je v zápisu dvakrát."));
+            }
+        }
+        let mut text = self.text.clone();
+        for offer in offers {
+            let source = &offer.route.first().ok_or("Prázdná trasa.")?.from;
+            let slot = match &offer.slot {
+                Some(slot) => slot.clone(),
+                None => {
+                    let slots = self.slots(offer.kind, source);
+                    if slots.is_empty() {
+                        return Err(format!("Ve městě {source} není nabídka, kterou jde nahradit."));
+                    }
+                    slots
+                        .iter()
+                        .map(|s| s.name.clone())
+                        .find(|name| !used.contains(name))
+                        .ok_or_else(|| format!("Ve městě {source} už všechny nabídky přepisují jiné trasy zápisu."))?
+                }
+            };
+            used.insert(slot.clone());
+            text = Save::parse(text)?.with_offer(offer.kind, &offer.route, offer.departure, offer.ranks, Some(&slot))?;
+        }
+        Ok(text)
     }
 
     /// A tour has the viewpoint as its first target and the source city as the second. Without `slot` the offer goes into
@@ -636,6 +680,45 @@ economy_event_queue : _nameless.q {
         assert!(text.contains(" saved_targets[0]: \"city.berlin\"\n"));
         assert!(text.contains("economy_event : _nameless.e1 {\n time: 2581000\n"));
         assert!(save.with_offer(Kind::Regular, &route, 480, RANKS, Some("_nameless.a")).unwrap_err().contains("_nameless.a"));
+    }
+
+    fn line(route: Vec<Segment>, slot: Option<&str>) -> NewOffer {
+        NewOffer { kind: Kind::Regular, route, departure: 480, ranks: RANKS, slot: slot.map(String::from) }
+    }
+
+    #[test]
+    fn writes_several_offers_into_different_slots() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let tour = save.tours("poznan").remove(0).segments;
+        let text = save
+            .with_offers(&[
+                line(vec![segment("poznan", "wroclaw", 180, 190)], None),
+                line(vec![segment("poznan", "berlin", 270, 300)], None),
+                NewOffer { kind: Kind::Tourist, route: tour, departure: 600, ranks: RANKS, slot: Some("_nameless.a".into()) },
+            ])
+            .unwrap();
+        let until = 2580990 + HOLD_MINUTES;
+        assert!(text.contains("line_offer_data : _nameless.b {\n type: regular\n source: bus_stop.city.poznan\n saved_targets: 1\n saved_targets[0]: \"city.wroclaw\"\n"));
+        assert!(text.contains("line_offer_data : _nameless.d {\n type: regular\n source: bus_stop.city.poznan\n saved_targets: 1\n saved_targets[0]: \"city.berlin\"\n"));
+        assert!(text.contains(" departure_time_of_day: 600\n bus_name: bus_t\n"));
+        for event in ["e0", "e1", "e3"] {
+            assert!(text.contains(&format!("economy_event : _nameless.{event} {{\n time: {until}\n")), "{event}");
+        }
+    }
+
+    #[test]
+    fn several_offers_need_free_slots() {
+        let save = Save::parse(SAVE.into()).unwrap();
+        let route = || vec![segment("poznan", "wroclaw", 180, 190)];
+        let three = [line(route(), None), line(route(), None), line(route(), None)];
+        assert!(save.with_offers(&three).unwrap_err().contains("všechny nabídky"));
+        let twice = [line(route(), Some("_nameless.d")), line(route(), Some("_nameless.d"))];
+        assert!(save.with_offers(&twice).unwrap_err().contains("dvakrát"));
+        // A line without a slot takes one no other line chose, even a later one.
+        let text = save.with_offers(&[line(vec![segment("poznan", "berlin", 270, 300)], None), line(route(), Some("_nameless.b"))]).unwrap();
+        assert!(text.contains("line_offer_data : _nameless.d {\n type: regular\n source: bus_stop.city.poznan\n saved_targets: 1\n saved_targets[0]: \"city.berlin\"\n"));
+        assert!(save.with_offers(&[line(vec![segment("wroclaw", "prague", 280, 200)], None)]).unwrap_err().contains("wroclaw"));
+        assert!(save.with_offers(&[]).is_err());
     }
 
     #[test]

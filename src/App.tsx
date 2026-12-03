@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { call, OfferedLine, OpenedSave, SaveEntry, Segment } from './api'
+import { call, OfferedLine, OpenedSave, QueuedItem, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
 import { clock, duration, nextDeparture, parseClock, weekday } from './format'
 import RouteMap from './RouteMap'
@@ -56,6 +56,8 @@ export default function App() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [written, setWritten] = useState('')
+  const [queue, setQueue] = useState<QueuedItem[]>([])
+  const [saveName, setSaveName] = useState('')
   const [tab, setTab] = useState<Tab>('planner')
   const [kind, setKind] = useState<Kind>('line')
   const [editSkills, setEditSkills] = useState(false)
@@ -87,6 +89,8 @@ export default function App() {
     setStart('')
     setOffer(null)
     setRoute([])
+    // The queued offers are slots of this save.
+    setQueue([])
     setWritten('')
     if (!savePath) return
     setError('')
@@ -165,7 +169,6 @@ export default function App() {
   const findRoute = () =>
     run(async () => {
       setRoute(await call<Segment[]>('find_route', { db: paths!.db, tightSchedule: ranks.tightSchedule, from: start, to: target }))
-      setWritten('')
     })
 
   const loadRoute = (saved: SavedRoute) =>
@@ -179,7 +182,6 @@ export default function App() {
       setStart(saved.cities[0])
       setOffer(null)
       setRoute(segments)
-      setWritten('')
       setName(saved.name)
       setTab('planner')
     })
@@ -198,17 +200,23 @@ export default function App() {
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
     })
 
+  // An offer of the game is queued once, adding it again replaces it.
+  const enqueue = (item: QueuedItem) => setQueue((q) => [...q.filter((i) => !item.slot || i.slot !== item.slot), item])
+
+  const addLine = () =>
+    departureMinutes !== null &&
+    enqueue({ kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, ranks })
+
+  const defaultSaveName = queue.map((i) => i.label).join(' + ')
+
   const write = () =>
     run(async () => {
-      if (!paths || departureMinutes === null) return
-      const res = await call<{ folder: string }>('write_line', {
+      if (!paths) return
+      const res = await call<{ folder: string }>('write', {
         save: savePath,
         db: paths.db,
-        slot: offer?.slot,
-        cities: [start, ...route.map((s) => s.to)],
-        departure: departureMinutes,
-        ranks,
-        name: lineName,
+        items: queue.map(({ label: _, ...item }) => item),
+        name: saveName || defaultSaveName,
       })
       setWritten(res.folder)
       setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))
@@ -221,7 +229,6 @@ export default function App() {
     setOffer(null)
     setRoute([])
     setName('')
-    setWritten('')
   }
 
   const chooseOffer = (o: OfferedLine) => {
@@ -230,12 +237,10 @@ export default function App() {
     setRanks(o.ranks)
     setDeparture(clock(o.departure))
     setName('')
-    setWritten('')
   }
 
   const setRank = (key: keyof Ranks, value: number) => {
     setRanks({ ...ranks, [key]: value })
-    setWritten('')
     if (key !== 'tightSchedule' || !route.length) return
     // Segment times differ per tight schedule level, the route has to be built again.
     run(async () => {
@@ -293,6 +298,9 @@ export default function App() {
             }))}
           />
         </label>
+        <button className="secondary" disabled={!queue.length} onClick={() => setWriteOpen(true)}>
+          K zápisu ({queue.length})
+        </button>
       </header>
 
       {error && (
@@ -313,7 +321,7 @@ export default function App() {
           defaultDeparture={departure}
           busy={busy}
           run={run}
-          onWritten={async () => setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir }))}
+          onAdd={enqueue}
         />
       )}
 
@@ -443,6 +451,23 @@ export default function App() {
                     </ul>
                   )}
 
+                  {route.length > 0 && (
+                    <>
+                      <label>
+                        Odjezd
+                        <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
+                      </label>
+                      <label>
+                        Název
+                        <input
+                          value={name}
+                          onChange={(e) => setName(e.target.value)}
+                          placeholder={`${cityName(start)} → ${cityName(route[route.length - 1].to)}`}
+                        />
+                      </label>
+                    </>
+                  )}
+
                   {start && mode !== 'offers' && (
                     <>
                       <h3>Další zastávka z {cityName(last)}</h3>
@@ -457,7 +482,6 @@ export default function App() {
                           onClick={() => {
                             setRoute([...route, s])
                             setPreview('')
-                            setWritten('')
                           }}
                         >
                           <span>
@@ -491,7 +515,9 @@ export default function App() {
                   </div>
                 </div>
                 <div className="actions">
-                  <button onClick={() => setWriteOpen(true)}>Zapsat do savu…</button>
+                  <button disabled={departureMinutes === null} onClick={addLine}>
+                    Přidat do zápisu
+                  </button>
                   <button className="secondary" disabled={busy || !lineName || routeSaved} onClick={saveRoute}>
                     {routeSaved ? 'Uloženo' : 'Uložit trasu'}
                   </button>
@@ -583,18 +609,24 @@ export default function App() {
         </div>
       )}
 
-      {writeOpen && (
+      {writeOpen && opened && (
         <WriteDialog
-          summary={`${cityName(start)} → ${cityName(route[route.length - 1]?.to ?? '')} · ${route.length + 1} zastávek · ${distance} km`}
-          departure={<input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />}
-          name={lineName}
-          onName={setName}
-          label="Zapsat linku"
-          canWrite={departureMinutes !== null}
+          items={queue}
+          gameTime={opened.gameTime}
+          onRemove={(index) => setQueue(queue.filter((_, i) => i !== index))}
+          name={saveName || defaultSaveName}
+          onName={setSaveName}
           busy={busy}
           written={written}
           onWrite={write}
-          onClose={() => setWriteOpen(false)}
+          onClose={() => {
+            setWriteOpen(false)
+            if (written) {
+              setQueue([])
+              setSaveName('')
+              setWritten('')
+            }
+          }}
         />
       )}
     </div>

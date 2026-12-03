@@ -1,11 +1,10 @@
 import { ReactNode, useEffect, useState } from 'react'
-import { call, OfferedTour, OpenedSave, Tour } from './api'
+import { call, OfferedTour, OpenedSave, QueuedItem, Tour } from './api'
 import { byName, cityName, countryName, Viewpoint, viewpoints } from './cities'
 import { clock, duration, parseClock } from './format'
 import RouteMap from './RouteMap'
 import Select from './Select'
 import { levelOptions, Ranks, TOUR_SKILLS } from './skills'
-import WriteDialog from './WriteDialog'
 
 type Props = {
   kindSwitch: ReactNode
@@ -15,7 +14,7 @@ type Props = {
   defaultDeparture: string
   busy: boolean
   run: (task: () => Promise<void>) => Promise<void>
-  onWritten: () => Promise<void>
+  onAdd: (item: QueuedItem) => void
 }
 type Mode = 'offers' | 'custom'
 
@@ -44,7 +43,7 @@ const skillsText = (r: { satisfactionDecrease: number; lowAcceleration: number }
     .map(({ key, label }) => `${label} ${r[key]}`)
     .join(' · ') || 'bez dovedností'
 
-export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onWritten }: Props) {
+export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd }: Props) {
   const [start, setStart] = useState('')
   const [mode, setMode] = useState<Mode>('offers')
   const [tours, setTours] = useState<Tour[]>([])
@@ -56,9 +55,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const [editSkills, setEditSkills] = useState(false)
   const [preview, setPreview] = useState('')
   const [page, setPage] = useState(0)
-  const [writeOpen, setWriteOpen] = useState(false)
-  const [name, setName] = useState('')
-  const [written, setWritten] = useState('')
 
   useEffect(() => {
     setTours([])
@@ -86,13 +82,10 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const closed = arrival !== null && info && !info.open[period(arrival)]
   const distance = chosen ? there.distance + back.distance : 0
   const driving = chosen ? there.time + wait + back.time : 0
-  const tourName = name || (chosen ? `Zájezd ${cityName(start)} → ${cityName(vp)}` : '')
 
   // A tour from the database only gives the viewpoint and the segments, the skills and departure stay as set.
   const choose = (tour: (Tour & { slot?: string }) | null) => {
     setChosen(tour)
-    setName('')
-    setWritten('')
   }
   // An offer of the game presets its skills and departure, the player then adjusts them.
   const chooseOffer = (o: OfferedTour) => {
@@ -107,23 +100,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const pages = Math.ceil(offered.length / PAGE)
   const tripText = (o: Tour) =>
     `${o.segments[0].distance + o.segments[1].distance} km · ${duration(o.segments[0].time + (viewpoints[o.viewpoint]?.wait ?? 0) + o.segments[1].time)}`
-
-  const write = () =>
-    run(async () => {
-      if (!chosen || departureMinutes === null) return
-      const res = await call<{ folder: string }>('write_tour', {
-        save: savePath,
-        db,
-        city: start,
-        viewpoint: vp,
-        slot: chosen.slot,
-        departure: departureMinutes,
-        ranks,
-        name: tourName,
-      })
-      setWritten(res.folder)
-      await onWritten()
-    })
 
   const cityOption = (c: string) => ({ value: c, label: cityName(c), hint: countryName(c) })
 
@@ -142,7 +118,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
               value={start}
               onChange={(c) => {
                 setStart(c)
-                setWritten('')
               }}
               placeholder="Vyber město"
               options={[...opened.tourCities].sort(byName).map(cityOption)}
@@ -240,7 +215,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
                         options={levelOptions}
                         onChange={(v) => {
                           setRanks({ ...ranks, [key]: +v })
-                          setWritten('')
                         }}
                       />
                     </label>
@@ -255,7 +229,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
                   value={departure}
                   onChange={(e) => {
                     setDeparture(e.target.value)
-                    setWritten('')
                   }}
                   placeholder="9:00"
                 />
@@ -311,8 +284,22 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
               </div>
             </div>
             <div className="actions">
-              <button disabled={departureMinutes === null} onClick={() => setWriteOpen(true)}>
-                Zapsat do savu…
+              <button
+                disabled={departureMinutes === null}
+                onClick={() =>
+                  departureMinutes !== null &&
+                  onAdd({
+                    kind: 'tour',
+                    label: `Zájezd ${cityName(start)} → ${cityName(vp)}`,
+                    city: start,
+                    viewpoint: vp,
+                    slot: chosen.slot,
+                    departure: departureMinutes,
+                    ranks,
+                  })
+                }
+              >
+                Přidat do zápisu
               </button>
             </div>
           </footer>
@@ -327,20 +314,6 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
         )}
       </section>
 
-      {writeOpen && chosen && (
-        <WriteDialog
-          summary={`Zájezd ${cityName(start)} → ${cityName(vp)} → ${cityName(start)} · ${distance} km`}
-          departure={<span>{departure} (z panelu)</span>}
-          name={tourName}
-          onName={setName}
-          label="Zapsat zájezd"
-          canWrite={departureMinutes !== null}
-          busy={busy}
-          written={written}
-          onWrite={write}
-          onClose={() => setWriteOpen(false)}
-        />
-      )}
     </div>
   )
 }
