@@ -1,10 +1,9 @@
 import { useEffect } from 'react'
 import { QueuedItem } from './api'
-import { clock, nextDeparture, weekday } from './format'
+import { clock, weekday } from './format'
 
 type Props = {
   items: QueuedItem[]
-  gameTime: number
   onRemove: (index: number) => void
   name: string
   onName: (name: string) => void
@@ -14,7 +13,7 @@ type Props = {
   onClose: () => void
 }
 
-export default function WriteDialog({ items, gameTime, onRemove, name, onName, busy, written, onWrite, onClose }: Props) {
+export default function WriteDialog({ items, onRemove, name, onName, busy, written, onWrite, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -31,7 +30,7 @@ export default function WriteDialog({ items, gameTime, onRemove, name, onName, b
               <span className="dot" />
               {item.label}
               <span className="muted small">
-                odjezd {weekday(nextDeparture(gameTime, item.departure))} {clock(item.departure)}
+                odjezd {weekday(item.departureAt)} {clock(item.departureAt)}
               </span>
               {!written && (
                 <button className="link remove" title="Odebrat ze zápisu" onClick={() => onRemove(i)}>

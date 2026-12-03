@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { call, OfferedLine, OpenedSave, QueuedItem, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
-import { clock, duration, nextDeparture, parseClock, weekday } from './format'
+import { clock, duration, nextDeparture, OFFER_DAYS, parseClock, weekday } from './format'
 import RouteMap from './RouteMap'
 import Select, { Option } from './Select'
 import { levelOptions, Ranks, SKILLS } from './skills'
@@ -52,6 +52,8 @@ export default function App() {
   const [preview, setPreview] = useState('')
   const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
   const [departure, setDeparture] = useState('')
+  // Days after the save's day; without a choice the next time the clock shows the departure time.
+  const [departureDay, setDepartureDay] = useState<number | null>(null)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -99,6 +101,7 @@ export default function App() {
       .then((s) => {
         setOpened(s)
         setDeparture(clock((Math.floor((s.gameTime % 1440) / 60) + 1) * 60))
+        setDepartureDay(null)
       })
       .catch(fail)
       .finally(() => setBusy(false))
@@ -147,7 +150,21 @@ export default function App() {
   const distance = route.reduce((sum, s) => sum + s.distance, 0)
   const driving = route.reduce((sum, s) => sum + s.time, 0) + Math.max(route.length - 1, 0) * STOP_MINUTES
   const departureMinutes = parseClock(departure)
-  const arrival = opened && departureMinutes !== null ? nextDeparture(opened.gameTime, departureMinutes) + driving : null
+  const now = opened?.gameTime ?? 0
+  const dayStart = now - (now % 1440)
+  const departureAt =
+    departureMinutes === null
+      ? null
+      : departureDay === null
+        ? nextDeparture(now, departureMinutes)
+        : dayStart + departureDay * 1440 + departureMinutes
+  const expires = now + OFFER_DAYS * 1440
+  const arrival = departureAt === null ? null : departureAt + driving
+  const dayOptions = Array.from({ length: OFFER_DAYS + 1 }, (_, i) => ({
+    value: String(i),
+    label: weekday(dayStart + i * 1440),
+    hint: ['dnes', 'zítra', 'za 2 dny', 'za 3 dny'][i],
+  }))
 
   async function run(task: () => Promise<void>) {
     setError('')
@@ -208,9 +225,9 @@ export default function App() {
   const inQueue = (item: QueuedItem) => queue.some((i) => sameItem(i, item))
 
   const lineItem: QueuedItem | null =
-    departureMinutes === null
+    departureMinutes === null || departureAt === null
       ? null
-      : { kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, ranks }
+      : { kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, departureAt, ranks }
 
   const defaultSaveName = queue.map((i) => i.label).join(' + ')
 
@@ -220,7 +237,7 @@ export default function App() {
       const res = await call<{ folder: string }>('write', {
         save: savePath,
         db: paths.db,
-        items: queue.map(({ label: _, ...item }) => item),
+        items: queue.map(({ label: _, departureAt: __, ...item }) => item),
         name: saveName || defaultSaveName,
       })
       setWritten(res.folder)
@@ -241,6 +258,7 @@ export default function App() {
     setRoute(o.segments)
     setRanks(o.ranks)
     setDeparture(clock(o.departure))
+    setDepartureDay(null)
     setName('')
   }
 
@@ -462,8 +480,21 @@ export default function App() {
                     <>
                       <label>
                         Odjezd
-                        <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
+                        <span className="row">
+                          <Select
+                            value={departureAt === null ? '' : String(Math.floor((departureAt - dayStart) / 1440))}
+                            options={dayOptions}
+                            onChange={(v) => setDepartureDay(+v)}
+                          />
+                          <input value={departure} onChange={(e) => setDeparture(e.target.value)} placeholder="11:00" />
+                        </span>
                       </label>
+                      {departureAt !== null && departureAt < now && <p className="warn small">Odjezd je dřív než herní čas savu.</p>}
+                      {departureAt !== null && departureAt > expires && (
+                        <p className="warn small">
+                          Nabídka v savu vyprší {weekday(expires)} {clock(expires)}, dřív než odjezd.
+                        </p>
+                      )}
                       <label>
                         Název
                         <input
@@ -627,7 +658,6 @@ export default function App() {
       {writeOpen && opened && (
         <WriteDialog
           items={queue}
-          gameTime={opened.gameTime}
           onRemove={(index) => setQueue(queue.filter((_, i) => i !== index))}
           name={saveName || defaultSaveName}
           onName={setSaveName}

@@ -10,6 +10,9 @@ export function parseClock(text: string): number | null {
 const DAYS = ['po', 'út', 'st', 'čt', 'pá', 'so', 'ne']
 export const weekday = (gameTime: number) => DAYS[Math.floor(gameTime / 1440) % 7]
 
+// The planner writes an offer valid for 3 game days from the time of the save (HOLD_MINUTES in core/src/save.rs).
+export const OFFER_DAYS = 3
+
 // An offer departs at its time of day, today if it is still ahead, otherwise tomorrow.
 export function nextDeparture(gameTime: number, departure: number) {
   const now = gameTime % 1440

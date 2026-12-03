@@ -495,3 +495,13 @@ button.danger {
   gap: 8px;
   margin-bottom: 12px;
 }
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
