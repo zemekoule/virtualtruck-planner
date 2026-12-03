@@ -107,7 +107,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
     chosen && departureMinutes !== null
       ? {
           kind: 'tour',
-          label: `Zájezd ${cityName(start)} → ${cityName(vp)}`,
+          label: `Zájezd ${cityName(start)} - ${cityName(vp)}`,
           city: start,
           viewpoint: vp,
           slot: chosen.slot,

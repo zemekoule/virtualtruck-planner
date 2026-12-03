@@ -137,7 +137,7 @@ export default function App() {
       .catch(fail)
   }, [last, paths?.db, ranks.tightSchedule])
 
-  const lineName = name || (start && route.length ? `${cityName(start)} → ${cityName(route[route.length - 1].to)}` : '')
+  const lineName = name || (start && route.length ? `${cityName(start)} - ${cityName(route[route.length - 1].to)}` : '')
 
   const cities = [start, ...route.map((s) => s.to)]
   const routeSaved = savedRoutes.some(
@@ -229,7 +229,8 @@ export default function App() {
       ? null
       : { kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, departureAt, ranks }
 
-  const defaultSaveName = queue.map((i) => i.label).join(' + ')
+  // The game shows an arrow in a save name as "?"; older saved routes still have one in their name.
+  const defaultSaveName = queue.map((i) => i.label).join(' + ').replaceAll('→', '-')
 
   const write = () =>
     run(async () => {
@@ -500,7 +501,7 @@ export default function App() {
                         <input
                           value={name}
                           onChange={(e) => setName(e.target.value)}
-                          placeholder={`${cityName(start)} → ${cityName(route[route.length - 1].to)}`}
+                          placeholder={`${cityName(start)} - ${cityName(route[route.length - 1].to)}`}
                         />
                       </label>
                     </>
