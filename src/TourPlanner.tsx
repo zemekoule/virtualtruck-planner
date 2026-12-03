@@ -15,6 +15,7 @@ type Props = {
   busy: boolean
   run: (task: () => Promise<void>) => Promise<void>
   onAdd: (item: QueuedItem) => void
+  inQueue: (item: QueuedItem) => boolean
 }
 type Mode = 'offers' | 'custom'
 
@@ -43,7 +44,7 @@ const skillsText = (r: { satisfactionDecrease: number; lowAcceleration: number }
     .map(({ key, label }) => `${label} ${r[key]}`)
     .join(' · ') || 'bez dovedností'
 
-export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd }: Props) {
+export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
   const [start, setStart] = useState('')
   const [mode, setMode] = useState<Mode>('offers')
   const [tours, setTours] = useState<Tour[]>([])
@@ -100,6 +101,19 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const pages = Math.ceil(offered.length / PAGE)
   const tripText = (o: Tour) =>
     `${o.segments[0].distance + o.segments[1].distance} km · ${duration(o.segments[0].time + (viewpoints[o.viewpoint]?.wait ?? 0) + o.segments[1].time)}`
+
+  const tourItem: QueuedItem | null =
+    chosen && departureMinutes !== null
+      ? {
+          kind: 'tour',
+          label: `Zájezd ${cityName(start)} → ${cityName(vp)}`,
+          city: start,
+          viewpoint: vp,
+          slot: chosen.slot,
+          departure: departureMinutes,
+          ranks,
+        }
+      : null
 
   const cityOption = (c: string) => ({ value: c, label: cityName(c), hint: countryName(c) })
 
@@ -284,22 +298,8 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
               </div>
             </div>
             <div className="actions">
-              <button
-                disabled={departureMinutes === null}
-                onClick={() =>
-                  departureMinutes !== null &&
-                  onAdd({
-                    kind: 'tour',
-                    label: `Zájezd ${cityName(start)} → ${cityName(vp)}`,
-                    city: start,
-                    viewpoint: vp,
-                    slot: chosen.slot,
-                    departure: departureMinutes,
-                    ranks,
-                  })
-                }
-              >
-                Přidat do zápisu
+              <button disabled={!tourItem || inQueue(tourItem)} onClick={() => tourItem && onAdd(tourItem)}>
+                {tourItem && inQueue(tourItem) ? 'V zápisu ✓' : 'Přidat do zápisu'}
               </button>
             </div>
           </footer>

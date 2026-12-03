@@ -203,9 +203,13 @@ export default function App() {
   // An offer of the game is queued once, adding it again replaces it.
   const enqueue = (item: QueuedItem) => setQueue((q) => [...q.filter((i) => !item.slot || i.slot !== item.slot), item])
 
-  const addLine = () =>
-    departureMinutes !== null &&
-    enqueue({ kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, ranks })
+  const sameItem = (a: QueuedItem, b: QueuedItem) => JSON.stringify({ ...a, label: '' }) === JSON.stringify({ ...b, label: '' })
+  const inQueue = (item: QueuedItem) => queue.some((i) => sameItem(i, item))
+
+  const lineItem: QueuedItem | null =
+    departureMinutes === null
+      ? null
+      : { kind: 'line', label: lineName, cities, slot: offer?.slot, departure: departureMinutes, ranks }
 
   const defaultSaveName = queue.map((i) => i.label).join(' + ')
 
@@ -298,8 +302,8 @@ export default function App() {
             }))}
           />
         </label>
-        <button className="secondary" disabled={!queue.length} onClick={() => setWriteOpen(true)}>
-          K zápisu ({queue.length})
+        <button className={queue.length ? '' : 'secondary'} disabled={!queue.length} onClick={() => setWriteOpen(true)}>
+          {queue.length ? `Zapsat do savu (${queue.length})…` : 'K zápisu (0)'}
         </button>
       </header>
 
@@ -322,6 +326,7 @@ export default function App() {
           busy={busy}
           run={run}
           onAdd={enqueue}
+          inQueue={inQueue}
         />
       )}
 
@@ -515,8 +520,8 @@ export default function App() {
                   </div>
                 </div>
                 <div className="actions">
-                  <button disabled={departureMinutes === null} onClick={addLine}>
-                    Přidat do zápisu
+                  <button disabled={!lineItem || inQueue(lineItem)} onClick={() => lineItem && enqueue(lineItem)}>
+                    {lineItem && inQueue(lineItem) ? 'V zápisu ✓' : 'Přidat do zápisu'}
                   </button>
                   <button className="secondary" disabled={busy || !lineName || routeSaved} onClick={saveRoute}>
                     {routeSaved ? 'Uloženo' : 'Uložit trasu'}
