@@ -12,7 +12,7 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - U linky jde zvolit i den odjezdu (dnes až za 3 dny), aby šly naplánovat navazující linky. Den slouží jen plánovači (příjezd, upozornění na vypršení nabídky), save drží jen čas odjezdu.
 - Do jednoho savu jde zapsat víc linek a zájezdů najednou: „Přidat do zápisu“ je dá do fronty („K zápisu“ v hlavičce), každá nahradí jinou nabídku. Trasa bez vybrané nabídky hry vezme ve výchozím městě první nabídku, kterou nepřepisuje jiná trasa zápisu. Fronta platí jen pro vybraný save, při změně savu se vyprázdní.
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`) Uložená trasa se načítá z databáze linek, proto uložení trasy z nabídky hry databázi nejdřív aktualizuje.
-- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy v binárním formátu přeskočí).
+- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy v binárním formátu přeskočí).
 
 ## Struktura
 

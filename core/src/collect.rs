@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// Changes with every regeneration of the slot, not part of the line itself.
 const VOLATILE: &[&str] = &["expiration_time"];
+/// The planner reads these only from the save's current offers, the database keeps no history.
+const DROPPED: &[&str] = &["bus_name", "departure_time_of_day"];
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Summary {
@@ -25,7 +27,7 @@ pub fn offers(text: &str) -> Vec<Map<String, Value>> {
         .filter_map(|block| {
             let body = block.get(1).unwrap().as_str();
             let mut offer = Map::new();
-            for c in line.captures_iter(body) {
+            for c in line.captures_iter(body).filter(|c| !DROPPED.contains(&&c[1])) {
                 let value = Value::String(c[3].trim_matches('"').to_string());
                 if c.get(2).is_some() {
                     if let Some(Value::Array(items)) = offer.get_mut(&c[1]) {
@@ -97,15 +99,15 @@ pub fn collect(db: &Path, saves: &[PathBuf]) -> Result<Summary, String> {
 mod tests {
     use super::*;
 
-    fn save(expiration: u32, target: &str) -> String {
+    fn save(expiration: u32, departure: u32, target: &str) -> String {
         format!(
-            "SiiNunit\n{{\neconomy : _nameless.1 {{\n game_time: 100\n}}\nline_offer_data : _nameless.a {{\n type: regular\n source: bus_stop.city.prague\n saved_targets: 1\n saved_targets[0]: \"city.{target}\"\n targets_distances: 1\n targets_distances[0]: 94\n expiration_time: {expiration}\n tight_schedule_rank: 0\n}}\nline_offer_data : _nameless.b {{\n type: regular\n source: null\n}}\n}}\n"
+            "SiiNunit\n{{\neconomy : _nameless.1 {{\n game_time: 100\n}}\nline_offer_data : _nameless.a {{\n type: regular\n source: bus_stop.city.prague\n saved_targets: 1\n saved_targets[0]: \"city.{target}\"\n targets_distances: 1\n targets_distances[0]: 94\n departure_time_of_day: {departure}\n bus_name: setra_s_516_hd\n expiration_time: {expiration}\n tight_schedule_rank: 0\n}}\nline_offer_data : _nameless.b {{\n type: regular\n source: null\n}}\n}}\n"
         )
     }
 
     #[test]
     fn reads_offers_like_collect_lines_py() {
-        let offers = offers(&save(500, "dresden"));
+        let offers = offers(&save(500, 60, "dresden"));
         assert_eq!(offers.len(), 1);
         assert_eq!(
             Value::Object(offers[0].clone()),
@@ -117,9 +119,9 @@ mod tests {
     #[test]
     fn appends_only_new_offers() {
         let root = std::env::temp_dir().join(format!("planner-collect-{}", std::process::id()));
-        for (folder, expiration, target) in [("1", 500, "dresden"), ("2", 900, "dresden"), ("3", 900, "berlin")] {
+        for (folder, expiration, departure, target) in [("1", 500, 60, "dresden"), ("2", 900, 120, "dresden"), ("3", 900, 60, "berlin")] {
             std::fs::create_dir_all(root.join(folder)).unwrap();
-            std::fs::write(root.join(folder).join("game.sii"), save(expiration, target)).unwrap();
+            std::fs::write(root.join(folder).join("game.sii"), save(expiration, departure, target)).unwrap();
         }
         std::fs::create_dir_all(root.join("bin")).unwrap();
         std::fs::write(root.join("bin/game.sii"), "BSII").unwrap();
