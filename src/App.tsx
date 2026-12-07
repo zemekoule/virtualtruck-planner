@@ -263,6 +263,11 @@ export default function App() {
     setName('')
   }
 
+  const swapEnds = () => {
+    chooseStart(target)
+    setTarget(start)
+  }
+
   const chooseOffer = (o: OfferedLine) => {
     setOffer(o)
     setRoute(o.segments)
@@ -416,6 +421,19 @@ export default function App() {
 
                   {mode === 'search' && start && (
                     <div className="search">
+                      <button
+                        className="link swap"
+                        disabled={!target || !opened.cities.includes(target) || !dbCities.includes(start)}
+                        title={
+                          target && !opened.cities.includes(target)
+                            ? `V tomto savu nemá ${cityName(target)} linku, kterou jde nahradit.`
+                            : 'Prohodit Odkud a Kam'
+                        }
+                        aria-label="Prohodit Odkud a Kam"
+                        onClick={swapEnds}
+                      >
+                        ⇅
+                      </button>
                       <label>
                         Kam
                         <Select

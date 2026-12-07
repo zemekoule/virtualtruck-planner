@@ -224,6 +224,12 @@ button.link {
   margin-bottom: 12px;
 }
 
+.search .swap {
+  justify-self: center;
+  font-size: 18px;
+  margin-bottom: 4px;
+}
+
 .stops {
   list-style: none;
   padding: 0;
