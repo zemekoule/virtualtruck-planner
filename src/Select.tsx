@@ -94,7 +94,8 @@ export default function Select({
         <span className="chevron">▾</span>
       </button>
       {open && (
-        <div className="select-pop">
+        // In a <label>, a click inside would otherwise be forwarded to the button and reopen the list.
+        <div className="select-pop" onClick={(e) => e.preventDefault()}>
           {searchable && (
             <input
               autoFocus
