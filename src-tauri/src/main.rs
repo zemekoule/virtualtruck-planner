@@ -9,6 +9,7 @@ async fn call(planner: tauri::State<'_, Planner>, cmd: String, args: serde_json:
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(Planner::default())
         .invoke_handler(tauri::generate_handler![call])
         .run(tauri::generate_context!())
