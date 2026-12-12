@@ -189,11 +189,15 @@ export default function App() {
     }
   }
 
+  const refreshDb = async () => {
+    setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+    setDbRevision((r) => r + 1)
+  }
+
   const updateDb = () =>
     run(async () => {
       setDbUpdate(null)
-      setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
-      setDbRevision((r) => r + 1)
+      await refreshDb()
     })
 
   const findRoute = () =>
@@ -219,7 +223,7 @@ export default function App() {
   const saveRoute = () =>
     run(async () => {
       // A saved route is loaded from the database; the offer's segments may not be in it yet.
-      if (offer) setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+      if (offer) await refreshDb()
       await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
     })
