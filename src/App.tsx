@@ -360,8 +360,9 @@ export default function App() {
         </div>
       )}
 
-      {tab === 'planner' && kind === 'tour' && opened && paths && (
+      {opened && paths && (
         <TourPlanner
+          hidden={tab !== 'planner' || kind !== 'tour'}
           kindSwitch={kindSwitch}
           opened={opened}
           savePath={savePath}

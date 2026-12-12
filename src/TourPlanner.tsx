@@ -7,6 +7,7 @@ import Select from './Select'
 import { levelOptions, Ranks, TOUR_SKILLS } from './skills'
 
 type Props = {
+  hidden: boolean
   kindSwitch: ReactNode
   opened: OpenedSave
   savePath: string
@@ -44,7 +45,7 @@ const skillsText = (r: { satisfactionDecrease: number; lowAcceleration: number }
     .map(({ key, label }) => `${label} ${r[key]}`)
     .join(' · ') || 'bez dovedností'
 
-export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
+export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
   const [start, setStart] = useState('')
   const [mode, setMode] = useState<Mode>('offers')
   const [tours, setTours] = useState<Tour[]>([])
@@ -121,7 +122,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const cityOption = (c: string) => ({ value: c, label: cityName(c), hint: countryName(c) })
 
   return (
-    <div className="work">
+    <div className="work" hidden={hidden}>
       <aside className="panel">
         <div className="scroll">
           <p className="muted small">
