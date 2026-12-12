@@ -42,6 +42,8 @@ docker compose run --rm server cargo check -p virtualtruck-planner
 
 ## Mapa
 
+Mapa je schematická (jen silnice a města), ne plná mapa z virtualtruck-app: plná je pro desktopovou aplikaci příliš velká a její kód je pod GPL.
+
 `src/map.json` (silnice a města) se generuje z výstupu parseru [TruckSim Maps](https://github.com/truckermudgeon/maps), který je ve virtualtruck-app (`tools/trucksim-maps`). Po aktualizaci hry nebo novém DLC:
 
 ```sh
