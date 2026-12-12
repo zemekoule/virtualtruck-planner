@@ -53,6 +53,7 @@ export default function App() {
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [preview, setPreview] = useState('')
   const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
+  const [dbRevision, setDbRevision] = useState(0)
   const [departure, setDeparture] = useState('')
   // Days after the save's day; without a choice the next time the clock shows the departure time.
   const [departureDay, setDepartureDay] = useState<number | null>(null)
@@ -192,6 +193,7 @@ export default function App() {
     run(async () => {
       setDbUpdate(null)
       setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+      setDbRevision((r) => r + 1)
     })
 
   const findRoute = () =>
@@ -367,6 +369,7 @@ export default function App() {
           opened={opened}
           savePath={savePath}
           db={paths.db}
+          dbRevision={dbRevision}
           defaultDeparture={departure}
           busy={busy}
           run={run}

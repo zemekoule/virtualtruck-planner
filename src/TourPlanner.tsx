@@ -12,6 +12,7 @@ type Props = {
   opened: OpenedSave
   savePath: string
   db: string
+  dbRevision: number
   defaultDeparture: string
   busy: boolean
   run: (task: () => Promise<void>) => Promise<void>
@@ -45,7 +46,7 @@ const skillsText = (r: { satisfactionDecrease: number; lowAcceleration: number }
     .map(({ key, label }) => `${label} ${r[key]}`)
     .join(' · ') || 'bez dovedností'
 
-export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
+export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, dbRevision, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
   const [start, setStart] = useState('')
   const [mode, setMode] = useState<Mode>('offers')
   const [tours, setTours] = useState<Tour[]>([])
@@ -59,7 +60,7 @@ export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, 
   const [page, setPage] = useState(0)
 
   // While hidden (another tab, or the line planner) nothing loads, so typing a path in the settings does not query every keystroke.
-  const loadKey = `${start}\n${db}\n${savePath}`
+  const loadKey = `${start}\n${db}\n${dbRevision}\n${savePath}`
   const loaded = useRef('')
   useEffect(() => {
     if (hidden || loaded.current === loadKey) return
