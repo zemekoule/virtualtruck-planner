@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use planner_core::Planner;
 use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::{AppHandle, Emitter};
@@ -11,26 +13,31 @@ async fn call(planner: tauri::State<'_, Planner>, cmd: String, args: serde_json:
     planner.call(&cmd, args)
 }
 
+static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
+
 async fn check_for_update(app: AppHandle, manual: bool) {
-    if let Err(e) = update(&app, manual).await {
-        if manual {
-            app.dialog()
-                .message(format!("Kontrola aktualizací selhala: {e}"))
-                .title("Aktualizace")
-                .kind(MessageDialogKind::Error)
-                .blocking_show();
-        } else {
-            eprintln!("update check failed: {e}");
-        }
+    if UPDATE_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
     }
+    run_update(&app, manual).await;
+    UPDATE_RUNNING.store(false, Ordering::SeqCst);
 }
 
-async fn update(app: &AppHandle, manual: bool) -> tauri_plugin_updater::Result<()> {
-    let Some(update) = app.updater()?.check().await? else {
-        if manual {
-            app.dialog().message("Máš nejnovější verzi.").title("Aktualizace").blocking_show();
+async fn run_update(app: &AppHandle, manual: bool) {
+    let found = match app.updater() {
+        Ok(updater) => updater.check().await,
+        Err(e) => Err(e),
+    };
+    let update = match found {
+        Ok(Some(update)) => update,
+        Ok(None) => {
+            if manual {
+                app.dialog().message("Máš nejnovější verzi.").title("Aktualizace").blocking_show();
+            }
+            return;
         }
-        return Ok(());
+        Err(e) if manual => return show_error(app, format!("Kontrola aktualizací selhala: {e}")),
+        Err(e) => return eprintln!("update check failed: {e}"),
     };
     let install = app
         .dialog()
@@ -38,11 +45,17 @@ async fn update(app: &AppHandle, manual: bool) -> tauri_plugin_updater::Result<(
         .title("Aktualizace")
         .buttons(MessageDialogButtons::OkCancelCustom("Nainstalovat".into(), "Teď ne".into()))
         .blocking_show();
-    if install {
-        update.download_and_install(|_, _| {}, || {}).await?;
-        app.restart();
+    if !install {
+        return;
     }
-    Ok(())
+    match update.download_and_install(|_, _| {}, || {}).await {
+        Ok(()) => app.restart(),
+        Err(e) => show_error(app, format!("Instalace aktualizace selhala: {e}")),
+    }
+}
+
+fn show_error(app: &AppHandle, message: String) {
+    app.dialog().message(message).title("Aktualizace").kind(MessageDialogKind::Error).blocking_show();
 }
 
 fn main() {
