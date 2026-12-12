@@ -71,12 +71,12 @@ export default function App() {
   const fail = (e: unknown) => setError(String(e))
 
   useEffect(() => {
-    if (!isTauri()) return
+    if (!isTauri() || writeOpen) return
     const unlisten = listen('open-settings', () => setTab('settings'))
     return () => {
       unlisten.then((stop) => stop())
     }
-  }, [])
+  }, [writeOpen])
 
   useEffect(() => {
     if (paths) return
