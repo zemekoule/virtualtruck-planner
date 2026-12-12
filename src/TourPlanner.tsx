@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import { call, OfferedTour, OpenedSave, QueuedItem, Tour } from './api'
 import { byName, cityName, countryName, Viewpoint, viewpoints } from './cities'
 import { clock, duration, nextDeparture, parseClock, weekday } from './format'
@@ -7,10 +7,12 @@ import Select from './Select'
 import { levelOptions, Ranks, TOUR_SKILLS } from './skills'
 
 type Props = {
+  hidden: boolean
   kindSwitch: ReactNode
   opened: OpenedSave
   savePath: string
   db: string
+  dbRevision: number
   defaultDeparture: string
   busy: boolean
   run: (task: () => Promise<void>) => Promise<void>
@@ -44,7 +46,7 @@ const skillsText = (r: { satisfactionDecrease: number; lowAcceleration: number }
     .map(({ key, label }) => `${label} ${r[key]}`)
     .join(' · ') || 'bez dovedností'
 
-export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
+export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, dbRevision, defaultDeparture, busy, run, onAdd, inQueue }: Props) {
   const [start, setStart] = useState('')
   const [mode, setMode] = useState<Mode>('offers')
   const [tours, setTours] = useState<Tour[]>([])
@@ -57,7 +59,12 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const [preview, setPreview] = useState('')
   const [page, setPage] = useState(0)
 
+  // While hidden (another tab, or the line planner) nothing loads, so typing a path in the settings does not query every keystroke.
+  const loadKey = `${start}\n${db}\n${dbRevision}\n${savePath}`
+  const loaded = useRef('')
   useEffect(() => {
+    if (hidden || loaded.current === loadKey) return
+    loaded.current = loadKey
     setTours([])
     setOffered([])
     setChosen(null)
@@ -67,11 +74,15 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
       const [fromDb, inSave] = await Promise.all([
         call<Tour[]>('tours_from', { db, city: start }),
         call<OfferedTour[]>('save_tours', { save: savePath, city: start }),
-      ])
+      ]).catch((e) => {
+        if (loaded.current === loadKey) loaded.current = ''
+        throw e
+      })
+      if (loaded.current !== loadKey) return
       setTours(fromDb)
       setOffered(inSave)
     })
-  }, [start, db, savePath])
+  }, [loadKey, hidden])
 
   const destinations = [...tours].sort((a, b) => byName(a.viewpoint, b.viewpoint))
   const vp = chosen?.viewpoint ?? ''
@@ -121,7 +132,7 @@ export default function TourPlanner({ kindSwitch, opened, savePath, db, defaultD
   const cityOption = (c: string) => ({ value: c, label: cityName(c), hint: countryName(c) })
 
   return (
-    <div className="work">
+    <div className="work" hidden={hidden}>
       <aside className="panel">
         <div className="scroll">
           <p className="muted small">

@@ -53,6 +53,7 @@ export default function App() {
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [preview, setPreview] = useState('')
   const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
+  const [dbRevision, setDbRevision] = useState(0)
   const [departure, setDeparture] = useState('')
   // Days after the save's day; without a choice the next time the clock shows the departure time.
   const [departureDay, setDepartureDay] = useState<number | null>(null)
@@ -188,10 +189,15 @@ export default function App() {
     }
   }
 
+  const refreshDb = async () => {
+    setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+    setDbRevision((r) => r + 1)
+  }
+
   const updateDb = () =>
     run(async () => {
       setDbUpdate(null)
-      setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+      await refreshDb()
     })
 
   const findRoute = () =>
@@ -217,7 +223,7 @@ export default function App() {
   const saveRoute = () =>
     run(async () => {
       // A saved route is loaded from the database; the offer's segments may not be in it yet.
-      if (offer) setDbUpdate(await call('update_db', { save: savePath, db: paths!.db }))
+      if (offer) await refreshDb()
       await call('save_route', { name: lineName, cities: [start, ...route.map((s) => s.to)], ranks })
       setSavedRoutes(await call<SavedRoute[]>('list_routes'))
     })
@@ -360,12 +366,14 @@ export default function App() {
         </div>
       )}
 
-      {tab === 'planner' && kind === 'tour' && opened && paths && (
+      {opened && paths && (
         <TourPlanner
+          hidden={tab !== 'planner' || kind !== 'tour'}
           kindSwitch={kindSwitch}
           opened={opened}
           savePath={savePath}
           db={paths.db}
+          dbRevision={dbRevision}
           defaultDeparture={departure}
           busy={busy}
           run={run}
