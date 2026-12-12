@@ -1,3 +1,5 @@
+import { isTauri } from '@tauri-apps/api/core'
+import { listen } from '@tauri-apps/api/event'
 import { useEffect, useState } from 'react'
 import { call, OfferedLine, OpenedSave, QueuedItem, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
@@ -67,6 +69,14 @@ export default function App() {
   const [confirmDelete, setConfirmDelete] = useState('')
 
   const fail = (e: unknown) => setError(String(e))
+
+  useEffect(() => {
+    if (!isTauri() || writeOpen) return
+    const unlisten = listen('open-settings', () => setTab('settings'))
+    return () => {
+      unlisten.then((stop) => stop())
+    }
+  }, [writeOpen])
 
   useEffect(() => {
     if (paths) return
