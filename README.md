@@ -56,6 +56,6 @@ python3 tools/extract-viewpoints.py <složka> "<instalace ETS2>"
 
 ## Build
 
-Aplikaci pro macOS staví GitHub Actions (`.github/workflows/build.yml`) po pushi značky `v*`, `.dmg` je pak v Releases. Aplikace není podepsaná: při prvním spuštění ji povol v Nastavení → Soukromí a zabezpečení → „Přesto otevřít“.
+Aplikaci pro macOS staví GitHub Actions (`.github/workflows/build.yml`) po pushi značky `v*`, `.dmg` je pak v Releases. Aplikace má jen ad-hoc podpis (bez účtu u Applu): při prvním spuštění ji povol v Nastavení → Soukromí a zabezpečení → „Přesto otevřít“.
 
 Verze je v `src-tauri/tauri.conf.json`.
