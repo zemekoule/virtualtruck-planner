@@ -58,4 +58,6 @@ python3 tools/extract-viewpoints.py <složka> "<instalace ETS2>"
 
 Aplikaci pro macOS staví GitHub Actions (`.github/workflows/build.yml`) po pushi značky `v*`, `.dmg` je pak v Releases. Aplikace má jen ad-hoc podpis (bez účtu u Applu): při prvním spuštění ji povol v Nastavení → Soukromí a zabezpečení → „Přesto otevřít“.
 
+Aplikace se aktualizuje sama: při spuštění a z menu („Zkontrolovat aktualizace…“) se podívá na `latest.json` v posledním Release a novou verzi po potvrzení nainstaluje. Aktualizace podepisuje build klíčem z tajemství repozitáře `TAURI_SIGNING_PRIVATE_KEY` (bez hesla), veřejná část je v `tauri.conf.json`. Při ztrátě klíče je potřeba nový pár a jedna ruční instalace.
+
 Verze je v `src-tauri/tauri.conf.json`.
