@@ -73,7 +73,10 @@ export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, 
       const [fromDb, inSave] = await Promise.all([
         call<Tour[]>('tours_from', { db, city: start }),
         call<OfferedTour[]>('save_tours', { save: savePath, city: start }),
-      ])
+      ]).catch((e) => {
+        if (loaded.current === loadKey) loaded.current = ''
+        throw e
+      })
       if (loaded.current !== loadKey) return
       setTours(fromDb)
       setOffered(inSave)
