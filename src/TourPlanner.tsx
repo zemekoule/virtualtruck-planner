@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useState } from 'react'
+import { ReactNode, useEffect, useRef, useState } from 'react'
 import { call, OfferedTour, OpenedSave, QueuedItem, Tour } from './api'
 import { byName, cityName, countryName, Viewpoint, viewpoints } from './cities'
 import { clock, duration, nextDeparture, parseClock, weekday } from './format'
@@ -58,7 +58,12 @@ export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, 
   const [preview, setPreview] = useState('')
   const [page, setPage] = useState(0)
 
+  // While hidden (another tab, or the line planner) nothing loads, so typing a path in the settings does not query every keystroke.
+  const loadKey = `${start}\n${db}\n${savePath}`
+  const loaded = useRef('')
   useEffect(() => {
+    if (hidden || loaded.current === loadKey) return
+    loaded.current = loadKey
     setTours([])
     setOffered([])
     setChosen(null)
@@ -69,10 +74,11 @@ export default function TourPlanner({ hidden, kindSwitch, opened, savePath, db, 
         call<Tour[]>('tours_from', { db, city: start }),
         call<OfferedTour[]>('save_tours', { save: savePath, city: start }),
       ])
+      if (loaded.current !== loadKey) return
       setTours(fromDb)
       setOffered(inSave)
     })
-  }, [start, db, savePath])
+  }, [loadKey, hidden])
 
   const destinations = [...tours].sort((a, b) => byName(a.viewpoint, b.viewpoint))
   const vp = chosen?.viewpoint ?? ''
