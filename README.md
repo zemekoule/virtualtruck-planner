@@ -29,7 +29,7 @@ Vše běží v Dockeru, na počítači není potřeba Rust ani Node.
 docker compose up
 ```
 
-Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR` na kopii.
+Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR` na kopii. Pozor na `docker compose run web …`: přes `depends_on` znovu vytvoří `server` s výchozí složkou ETS2, tedy se skutečným profilem – pouštěj s `--no-deps` a před zápisem ověř mount (`docker inspect`).
 
 Uložené trasy se ve vývoji čtou a zapisují do stejného souboru jako v aplikaci (jinak `ROUTES_DIR`).
 
