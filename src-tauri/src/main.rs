@@ -17,6 +17,9 @@ static UPDATE_RUNNING: AtomicBool = AtomicBool::new(false);
 
 async fn check_for_update(app: AppHandle, manual: bool) {
     if UPDATE_RUNNING.swap(true, Ordering::SeqCst) {
+        if manual {
+            app.dialog().message("Kontrola aktualizací už probíhá.").title("Aktualizace").blocking_show();
+        }
         return;
     }
     run_update(&app, manual).await;
