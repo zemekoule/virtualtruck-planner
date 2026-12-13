@@ -367,7 +367,8 @@ fn read_sii(path: &Path) -> Result<String, String> {
 }
 
 pub fn list(ets2_dir: &Path) -> Vec<SaveEntry> {
-    let name_re = re(r#"(?m)^ name: "(.*)"$"#);
+    // Converted binary saves write a simple name without quotes.
+    let name_re = re(r#"(?m)^ name: (?:"(.*)"|(\S*))$"#);
     let time_re = re(r"(?m)^ time: (\d+)$");
     let mut saves = Vec::new();
     for profiles in ["profiles", "steam_profiles"] {
@@ -381,7 +382,7 @@ pub fn list(ets2_dir: &Path) -> Vec<SaveEntry> {
                 saves.push(SaveEntry {
                     profile: profile_name(&profile.file_name().to_string_lossy()),
                     folder: save.file_name().to_string_lossy().into_owned(),
-                    name: name_re.captures(&info).map(|c| sii::unquote(&c[1])).unwrap_or_default(),
+                    name: name_re.captures(&info).and_then(|c| c.get(1).or(c.get(2))).map(|m| sii::unquote(m.as_str())).unwrap_or_default(),
                     game_time: time_re.captures(&info).and_then(|c| c[1].parse().ok()).unwrap_or(0),
                     modified: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs()),
                     path,
@@ -407,7 +408,7 @@ pub fn write_new(save_dir: &Path, game_sii: &str, name: &str) -> Result<PathBuf,
         .max()
         .map_or(1, |n| n + 1);
     let info = read_sii(&save_dir.join("info.sii"))?;
-    let info = re(r#"(?m)^ name: ".*"$"#).replace(&info, regex::NoExpand(&format!(" name: {}", sii::quote(name)))).into_owned();
+    let info = re(r#"(?m)^ name: (?:".*"|\S*)$"#).replace(&info, regex::NoExpand(&format!(" name: {}", sii::quote(name)))).into_owned();
     let target = parent.join(next.to_string());
     std::fs::create_dir(&target).map_err(|e| format!("{} nejde vytvořit: {e}", target.display()))?;
     std::fs::write(target.join("game.sii"), game_sii).map_err(|e| e.to_string())?;
@@ -751,6 +752,21 @@ economy_event_queue : _nameless.q {
         assert_eq!(std::fs::read_to_string(written.join("game.sii")).unwrap(), "SiiNunit\nnew");
         assert!(std::fs::read_to_string(written.join("info.sii")).unwrap().contains(" name: \"Pozna\\xc5\\x88 \\xe2\\x86\\x92 Praha\"\n"));
         assert_eq!(std::fs::read_to_string(source.join("game.sii")).unwrap(), SAVE);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reads_and_replaces_unquoted_save_name() {
+        let root = std::env::temp_dir().join(format!("planner-unquoted-{}", std::process::id()));
+        let source = root.join("profiles/616E64726F73/save/1");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("game.sii"), SAVE).unwrap();
+        std::fs::write(source.join("info.sii"), "SiiNunit\n{\nsave_container : _nameless.1 {\n name: test\n time: 5\n}\n}\n").unwrap();
+
+        assert_eq!(list(&root)[0].name, "test");
+        let written = write_new(&source, "SiiNunit\nnew", "Linka").unwrap();
+        let info = std::fs::read_to_string(written.join("info.sii")).unwrap();
+        assert!(info.contains(" name: \"Linka\"\n") && !info.contains("test"), "{info}");
         std::fs::remove_dir_all(root).unwrap();
     }
 }
