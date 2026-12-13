@@ -25,7 +25,7 @@ Platí pro ETS2 i ATS. Čte ho planner (nabídky linek) i import savu ve webové
 ## Co hra načte
 
 - Hra načte textový save při obou nastaveních `g_save_format` (s `"0"` ověřeno v ETS2 2026-12-13), proto planner linku zapisuje vždy textově.
-- Po uložení hra save zapíše znovu ve formátu podle nastavení.
+- S `"0"` hra po uložení zapsala save zase binárně.
 - Neověřeno: ATS a starší verze formátu.
 
 ## Profil

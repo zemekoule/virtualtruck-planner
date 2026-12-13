@@ -35,7 +35,7 @@ Pravidla jsou vytažená z definic hry (`def.scs`, `locale.scs`, ETS2 1.61–1.6
 
 - Hra přijme přepsanou nabídku a vyhodnotí ji jako normální zakázku (výdělek, XP, spokojenost).
 - Při zápisu se posouvá `expiration_time` i čas `economy_event` nabídky a fronta `economy_event_queue` se přeřadí podle času.
-- Hra přijme i linku delší, než sama nabízí (až 12 úseků), a úseky z různých nabídek včetně trajektu.
+- Hra přijme do nabídky i linku delší, než sama nabízí (až 12 úseků), a úseky z různých nabídek včetně trajektu. Dojetí takové linky zatím neověřené.
 - `departure_time_of_day` pozdější než čas savu hra vzala ještě týž den (ověřeno jednou); mezi úseky přidala 15 min pobytu.
 
 ## Reset ekonomiky
