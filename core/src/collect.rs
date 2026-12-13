@@ -77,8 +77,8 @@ pub fn collect(db: &Path, saves: &[PathBuf]) -> Result<Summary, String> {
     for save in saves {
         let raw = match std::fs::read(save.join("game.sii")) {
             Ok(raw) => raw,
-            // Not a save folder.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            // Not a save folder (or not a folder at all, e.g. .DS_Store).
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
             Err(_) => {
                 summary.unreadable += 1;
                 continue;
@@ -136,8 +136,9 @@ mod tests {
         // A game.sii that exists but cannot be read (here a directory) counts as unreadable, a folder without one is not a save.
         std::fs::create_dir_all(root.join("locked/game.sii")).unwrap();
         std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join(".DS_Store"), "").unwrap();
         let db = root.join("eut2.jsonl");
-        let saves: Vec<PathBuf> = ["1", "2", "3", "broken", "locked", "other"].iter().map(|f| root.join(f)).collect();
+        let saves: Vec<PathBuf> = ["1", "2", "3", "broken", "locked", "other", ".DS_Store"].iter().map(|f| root.join(f)).collect();
 
         assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 2, total: 2, saves: 3, unreadable: 2 });
         assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 0, total: 2, saves: 3, unreadable: 2 });
