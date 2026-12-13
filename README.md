@@ -14,6 +14,8 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`) Uložená trasa se načítá z databáze linek, proto uložení trasy z nabídky hry databázi nejdřív aktualizuje.
 - Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy, které nejde přečíst, přeskočí).
 
+Co víme o savu, nabídkách linek a herním čase, je v [`docs/`](docs/).
+
 ## Struktura
 
 - `core/` – jádro v Rustu: dešifrování savu, úseky z databáze, zápis linky.
