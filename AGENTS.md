@@ -99,9 +99,12 @@ prostředí. Tento server není API webové aplikace VirtualTruck.
 ## Nabídky, databáze a uložené trasy
 
 - `update_db` prochází sousední savy profilu. [collect.rs](core/src/collect.rs)
-  přeskočí nečitelné savy, počítá je v `unreadable` a zpracuje nabídky
-  s platným zdrojem. Chybějící databázi vytvoří. Nové řádky připojuje jako
-  JSON s `seen_game_time`, `save` a `offer`. Nezapisuje `bus_name` ani
+  přeskočí nečitelné savy a počítá je v `unreadable`. Funkce `offers` přijme
+  z bloku `line_offer_data` nabídku, pokud je `source` řetězec jiný než
+  `"null"`. Neověřuje město ani původ nabídky. Do databáze se tak může
+  dostat i nabídka zapsaná plánovačem.
+- `collect` vytvoří chybějící databázi. Nové řádky připojuje jako JSON
+  s `seen_game_time`, `save` a `offer`. Nezapisuje `bus_name` ani
   `departure_time_of_day`. Při deduplikaci ignoruje také `expiration_time`.
 - `with_db` používá cestu a čas změny jako klíč cache. Ověř společné čtení
   starých a nových řádků. Při shodě klíče úseku či zájezdu může pozdější
