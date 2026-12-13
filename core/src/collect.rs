@@ -75,7 +75,15 @@ pub fn collect(db: &Path, saves: &[PathBuf]) -> Result<Summary, String> {
         .map_err(|e| format!("Databázi linek {} nejde zapsat: {e}", db.display()))?;
     let mut summary = Summary { added: 0, total: 0, saves: 0, unreadable: 0 };
     for save in saves {
-        let Ok(raw) = std::fs::read(save.join("game.sii")) else { continue };
+        let raw = match std::fs::read(save.join("game.sii")) {
+            Ok(raw) => raw,
+            // Not a save folder.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                summary.unreadable += 1;
+                continue;
+            }
+        };
         let Ok(text) = sii::decode(&raw) else {
             summary.unreadable += 1;
             continue;
@@ -125,11 +133,14 @@ mod tests {
         }
         std::fs::create_dir_all(root.join("broken")).unwrap();
         std::fs::write(root.join("broken/game.sii"), "BSII").unwrap();
+        // A game.sii that exists but cannot be read (here a directory) counts as unreadable, a folder without one is not a save.
+        std::fs::create_dir_all(root.join("locked/game.sii")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
         let db = root.join("eut2.jsonl");
-        let saves: Vec<PathBuf> = ["1", "2", "3", "broken"].iter().map(|f| root.join(f)).collect();
+        let saves: Vec<PathBuf> = ["1", "2", "3", "broken", "locked", "other"].iter().map(|f| root.join(f)).collect();
 
-        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 2, total: 2, saves: 3, unreadable: 1 });
-        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 0, total: 2, saves: 3, unreadable: 1 });
+        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 2, total: 2, saves: 3, unreadable: 2 });
+        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 0, total: 2, saves: 3, unreadable: 2 });
         let text = std::fs::read_to_string(&db).unwrap();
         assert_eq!(text.lines().count(), 2);
         let saves: Vec<String> = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["save"].as_str().unwrap().into()).collect();
