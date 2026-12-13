@@ -16,7 +16,7 @@ pub struct Summary {
     pub added: usize,
     pub total: usize,
     pub saves: usize,
-    pub binary: usize,
+    pub unreadable: usize,
 }
 
 pub fn offers(text: &str) -> Vec<Map<String, Value>> {
@@ -73,11 +73,19 @@ pub fn collect(db: &Path, saves: &[PathBuf]) -> Result<Summary, String> {
         .append(true)
         .open(db)
         .map_err(|e| format!("Databázi linek {} nejde zapsat: {e}", db.display()))?;
-    let mut summary = Summary { added: 0, total: 0, saves: 0, binary: 0 };
+    let mut summary = Summary { added: 0, total: 0, saves: 0, unreadable: 0 };
     for save in saves {
-        let Ok(raw) = std::fs::read(save.join("game.sii")) else { continue };
+        let raw = match std::fs::read(save.join("game.sii")) {
+            Ok(raw) => raw,
+            // Not a save folder (or not a folder at all, e.g. .DS_Store).
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => continue,
+            Err(_) => {
+                summary.unreadable += 1;
+                continue;
+            }
+        };
         let Ok(text) = sii::decode(&raw) else {
-            summary.binary += 1;
+            summary.unreadable += 1;
             continue;
         };
         summary.saves += 1;
@@ -123,13 +131,17 @@ mod tests {
             std::fs::create_dir_all(root.join(folder)).unwrap();
             std::fs::write(root.join(folder).join("game.sii"), save(expiration, departure, target)).unwrap();
         }
-        std::fs::create_dir_all(root.join("bin")).unwrap();
-        std::fs::write(root.join("bin/game.sii"), "BSII").unwrap();
+        std::fs::create_dir_all(root.join("broken")).unwrap();
+        std::fs::write(root.join("broken/game.sii"), "BSII").unwrap();
+        // A game.sii that exists but cannot be read (here a directory) counts as unreadable, a folder without one is not a save.
+        std::fs::create_dir_all(root.join("locked/game.sii")).unwrap();
+        std::fs::create_dir_all(root.join("other")).unwrap();
+        std::fs::write(root.join(".DS_Store"), "").unwrap();
         let db = root.join("eut2.jsonl");
-        let saves: Vec<PathBuf> = ["1", "2", "3", "bin"].iter().map(|f| root.join(f)).collect();
+        let saves: Vec<PathBuf> = ["1", "2", "3", "broken", "locked", "other", ".DS_Store"].iter().map(|f| root.join(f)).collect();
 
-        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 2, total: 2, saves: 3, binary: 1 });
-        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 0, total: 2, saves: 3, binary: 1 });
+        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 2, total: 2, saves: 3, unreadable: 2 });
+        assert_eq!(collect(&db, &saves).unwrap(), Summary { added: 0, total: 2, saves: 3, unreadable: 2 });
         let text = std::fs::read_to_string(&db).unwrap();
         assert_eq!(text.lines().count(), 2);
         let saves: Vec<String> = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["save"].as_str().unwrap().into()).collect();

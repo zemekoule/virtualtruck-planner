@@ -11,7 +11,7 @@ fn key() -> [u8; 32] {
     key
 }
 
-/// Text of a `.sii` file, decrypting `ScsC` files the game writes.
+/// Text of a `.sii` file, decrypting `ScsC` files and converting the binary `BSII` format the game writes.
 pub fn decode(raw: &[u8]) -> Result<String, String> {
     let plain = if raw.starts_with(b"ScsC") {
         if raw.len() < 56 {
@@ -29,13 +29,32 @@ pub fn decode(raw: &[u8]) -> Result<String, String> {
     } else {
         raw.to_vec()
     };
-    if plain.starts_with(b"BSII") {
-        return Err("Save je v binárním formátu. Nastav v config.cfg uset g_save_format \"2\" a ulož hru znovu.".into());
-    }
+    let plain = if plain.starts_with(b"BSII") {
+        // The decoder indexes without bounds checks and panics on a truncated file.
+        let text = std::panic::catch_unwind(|| decrypt_truck::decrypt_bin_file(&plain))
+            .unwrap_or_else(|_| Err("soubor je poškozený nebo zkrácený".into()))
+            .map_err(|e| format!("Binární save nejde převést na text: {e}"))?;
+        escape_non_ascii(&text)
+    } else {
+        plain
+    };
     if !plain.starts_with(b"SiiNunit") {
         return Err("Soubor není save hry (chybí SiiNunit).".into());
     }
     Ok(String::from_utf8_lossy(&plain).into_owned())
+}
+
+/// The decoder writes strings as raw UTF-8, the game writes non-ASCII bytes as `\xNN`; they only occur inside quoted strings.
+fn escape_non_ascii(text: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len());
+    for &byte in text {
+        if byte.is_ascii() {
+            out.push(byte);
+        } else {
+            out.extend(format!("\\x{byte:02x}").bytes());
+        }
+    }
+    out
 }
 
 /// SII string literal; the game itself writes non-ASCII bytes as `\xNN`.
@@ -83,9 +102,9 @@ mod tests {
     use aes::cipher::BlockEncryptMut;
     use std::io::Write;
 
-    pub fn encrypt(text: &str) -> Vec<u8> {
+    pub fn encrypt(plain: &[u8]) -> Vec<u8> {
         let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        z.write_all(text.as_bytes()).unwrap();
+        z.write_all(plain).unwrap();
         let iv = [7u8; 16];
         let body = cbc::Encryptor::<aes::Aes256>::new(&key().into(), &iv.into())
             .encrypt_padded_vec_mut::<Pkcs7>(&z.finish().unwrap());
@@ -100,13 +119,56 @@ mod tests {
     #[test]
     fn decodes_encrypted_and_plain() {
         let text = "SiiNunit\n{\n}\n";
-        assert_eq!(decode(&encrypt(text)).unwrap(), text);
+        assert_eq!(decode(&encrypt(text.as_bytes())).unwrap(), text);
         assert_eq!(decode(text.as_bytes()).unwrap(), text);
     }
 
+    /// `economy : _nameless.<address> { game_time: 100 plate: "MHÄ-309" }` in the binary format (version 3).
+    fn binary() -> Vec<u8> {
+        fn string(out: &mut Vec<u8>, s: &str) {
+            out.extend((s.len() as u32).to_le_bytes());
+            out.extend(s.as_bytes());
+        }
+        let mut raw = b"BSII".to_vec();
+        raw.extend(3u32.to_le_bytes());
+        // Structure block: type 0, valid, id 1, name, one u32 field, end of fields.
+        raw.extend(0u32.to_le_bytes());
+        raw.push(1);
+        raw.extend(1u32.to_le_bytes());
+        string(&mut raw, "economy");
+        raw.extend(0x27u32.to_le_bytes());
+        string(&mut raw, "game_time");
+        raw.extend(0x01u32.to_le_bytes());
+        string(&mut raw, "plate");
+        raw.extend(0u32.to_le_bytes());
+        // Data block of structure 1: nameless id, then the value.
+        raw.extend(1u32.to_le_bytes());
+        raw.push(0xFF);
+        raw.extend(0x1234_5678u64.to_le_bytes());
+        raw.extend(100u32.to_le_bytes());
+        string(&mut raw, "MHÄ-309");
+        // End: structure block that is not valid.
+        raw.extend(0u32.to_le_bytes());
+        raw.push(0);
+        raw
+    }
+
     #[test]
-    fn rejects_binary_and_foreign_files() {
-        assert!(decode(b"BSII....").unwrap_err().contains("g_save_format"));
+    fn decodes_binary_plain_and_encrypted() {
+        for raw in [binary(), encrypt(&binary())] {
+            let text = decode(&raw).unwrap();
+            assert!(text.starts_with("SiiNunit"), "{text}");
+            assert!(text.contains("economy : _nameless."), "{text}");
+            assert!(text.contains(" game_time: 100\n"), "{text}");
+            assert!(text.contains(" plate: \"MH\\xc3\\x84-309\"\n"), "{text}");
+        }
+    }
+
+    #[test]
+    fn rejects_broken_and_foreign_files() {
+        assert!(decode(b"BSII....").unwrap_err().contains("Binární save"));
+        let truncated = binary();
+        assert!(decode(&truncated[..truncated.len() - 7]).unwrap_err().contains("Binární save"));
         assert!(decode(b"hello").is_err());
     }
 

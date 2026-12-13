@@ -5,14 +5,14 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - Linka nahradí jednu pravidelnou nabídku (`line_offer_data`, typ `regular`) ve výchozím městě a vydrží v nabídce 3 herní dny.
 - Úseky (vzdálenost, čas, trajekt) jsou jen ty, které hra někdy nabídla se zvoleným stupněm náročného jízdního řádu (`tight_schedule_rank`), časy se podle něj liší. Stupně dalších dvou dovedností se do nabídky jen zapíšou.
 - Původní save zůstává beze změny, linka se zapíše do nové očíslované složky v `save/`. Ve hře ji vyber v „Načíst hru“, „Pokračovat“ načte autosave.
-- Hra musí být při zápisu zavřená a save v textovém formátu (`uset g_save_format "2"` v `config.cfg`).
+- Hra musí být při zápisu zavřená. Planner čte textové i binární savy (`g_save_format` v `config.cfg` může být `"0"` i `"2"`), linku zapisuje vždy textově a hra ji načte při obou nastaveních.
 - Trasu jde vybrat z linek, které hra ve městě nabízí ve vybraném savu („Nabídky hry“: výběr předvyplní trasu, dovednosti a odjezd a linka se zapíše místo té nabídky), skládat po úsecích, nebo zadat odkud a kam (nejrychlejší trasa podle času úseků včetně trajektů). Úseky vybrané nabídky platí i bez databáze, jiný stupeň náročného jízdního řádu ale bere časy z databáze. Schematická mapa ukazuje trasu a město, na které najedeš myší.
 - Zájezd (město → památka → zpět) nahradí jednu nabídku zájezdu (typ `tourist`) ve výchozím městě. „Nabídky hry“ jsou zájezdy, které hra ve městě nabízí ve vybraném savu, s odjezdem a dovednostmi; výběr je předvyplní a zájezd se zapíše místo té nabídky. „Vlastní cíl“ nabídne památky, ke kterým hra z města někdy zájezd nabídla (databáze linek). Časy zájezdu na dovednostech nezávisí, náročný jízdní řád hra u zájezdů nedává. Plánovač ukáže příjezd na památku, pobyt a otevírací dobu z definic hry a upozorní na příjezd v době, kdy je zavřená.
 - Nabídky bez autobusu (prázdné sloty, `bus_name: ""`) se nepřepisují.
 - U linky jde zvolit i den odjezdu (dnes až za 3 dny), aby šly naplánovat navazující linky. Den slouží jen plánovači (příjezd, upozornění na vypršení nabídky), save drží jen čas odjezdu.
 - Do jednoho savu jde zapsat víc linek a zájezdů najednou: „Přidat do zápisu“ je dá do fronty („K zápisu“ v hlavičce), každá nahradí jinou nabídku. Trasa bez vybrané nabídky hry vezme ve výchozím městě první nabídku, kterou nepřepisuje jiná trasa zápisu. Fronta platí jen pro vybraný save, při změně savu se vyprázdní.
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`) Uložená trasa se načítá z databáze linek, proto uložení trasy z nabídky hry databázi nejdřív aktualizuje.
-- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy v binárním formátu přeskočí).
+- Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy, které nejde přečíst, přeskočí).
 
 ## Struktura
 

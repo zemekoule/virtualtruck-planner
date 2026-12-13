@@ -52,7 +52,7 @@ export default function App() {
   const [dbCities, setDbCities] = useState<string[]>([])
   const [savedRoutes, setSavedRoutes] = useState<SavedRoute[]>([])
   const [preview, setPreview] = useState('')
-  const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; binary: number } | null>(null)
+  const [dbUpdate, setDbUpdate] = useState<{ added: number; total: number; saves: number; unreadable: number } | null>(null)
   const [dbRevision, setDbRevision] = useState(0)
   const [departure, setDeparture] = useState('')
   // Days after the save's day; without a choice the next time the clock shows the departure time.
@@ -694,7 +694,7 @@ export default function App() {
             {dbUpdate && (
               <p className="ok">
                 Přidáno {dbUpdate.added} nových nabídek, v databázi je jich {dbUpdate.total}. Prošlo {dbUpdate.saves} savů
-                {dbUpdate.binary ? `, ${dbUpdate.binary} v binárním formátu přeskočeno` : ''}.
+                {dbUpdate.unreadable ? `, ${dbUpdate.unreadable} nešlo přečíst` : ''}.
               </p>
             )}
           </div>
