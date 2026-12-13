@@ -14,27 +14,26 @@ Pravidla jsou vytažená z definic hry (`def.scs`, `locale.scs`, ETS2 1.61–1.6
 - Časy zájezdů počítají s dnem od 6:00, večerem od 18:00 a nocí od 0:00.
 - Mod může `bus_economy_data.sii` přepsat; manifest musí mít `compatible_versions` podle verze hry, jinak ho hra označí jako nekompatibilní. Hra pak nové hodnoty používá při obměně nabídek, ale počet slotů ve městě (`lines_offer[]`) nezmění – ten se mění až resetem ekonomiky (viz níže).
 
-## Nabídky v savu
+## Nabídka v savu (`line_offer_data`)
 
-- Každé město má `bus_stop : bus_stop.city.<město>` se seznamem `lines_offer[]` → bloky `line_offer_data`:
-  - `type` (`regular` = linka, `tourist` = zájezd), `source`, `saved_targets[]`,
-  - `targets_distances[]` (km), `targets_times[]`, `targets_base_times[]`, `targets_ferry_times[]` (min),
-  - `departure_time_of_day` (minuty od půlnoci), `bus_name`, `expiration_time` (herní čas),
-  - `tight_schedule_rank`, `satisfaction_decrease_rank`, `low_acceleration_rank` (0–3, nejspíš požadované dovednosti, viz [bus-skills.md](bus-skills.md)).
-- Obměnu řídí `economy_event` s `unit_link: bus_stop.city.<město>`, `param` = index v `lines_offer`, `time` = kdy se nabídka přegeneruje. Nabídka platí medián ~3 h herního času, nejdéle ~10 h.
+| Pole | Význam |
+|---|---|
+| `targets_distances[]` | km úseku od předchozí zastávky |
+| `targets_times[]` | plánovaný čas úseku v minutách (to, co hra nabízí) |
+| `targets_base_times[]` | základní čas úseku v minutách (odhad jízdy) |
+| `targets_ferry_times[]` | z toho minut na trajektu (0 = bez trajektu) |
+| `departure_time_of_day` | odjezd v minutách od půlnoci |
+| `expiration_time` | herní čas, kdy nabídka vyprší |
+| `tight_schedule_rank`, `satisfaction_decrease_rank`, `low_acceleration_rank` | 0–3, nejspíš požadované dovednosti, viz [bus-skills.md](bus-skills.md) |
+
+- Nabídka platí medián ~3 h herního času, nejdéle ~10 h, pak ji hra přegeneruje (`economy_event` města).
 - Neobjevená města nabídky nemají. Poměr linek a zájezdů je zhruba 1 : 1.
-- Prázdné sloty: `source: null`, `bus_name: ""`, `expiration_time: 0`, i ty mají vlastní `economy_event`. Planner do nich nezapisuje.
-
-## Zájezdy
-
-- Zájezd má vždy 2 cíle: památku (`viewpoints.<id>`) a návrat do výchozího města.
-- `tight_schedule_rank` je u zájezdů vždy 0. Vzdálenosti a časy zájezdu (město + památka) jsou vždy stejné, na dovednostech ani odjezdu nezávisí. `targets_times` ≈ 1,32–1,36 × `targets_base_times`.
-- Památka v definicích: `tourist_bus_stop_data : bstop_data.viewpoints.<id>` (`wait_time_minutes`, `open_day/evening/night`, `priority`, `global`), název přes `photo_album_item : album.viewpoints.<id>` (`name` = klíč lokalizace, `objects_uid` = cutscéna s polohou).
+- Úsek město → město má ve všech nabídkách stejnou vzdálenost, `targets_base_times` i `targets_ferry_times`.
+- Časy zájezdu (město + památka) jsou vždy stejné, na dovednostech ani odjezdu nezávisí. `targets_times` ≈ 1,32–1,36 × `targets_base_times`.
 
 ## Zápis linky do savu (ověřeno ve hře)
 
 - Hra přijme přepsanou nabídku a vyhodnotí ji jako normální zakázku (výdělek, XP, spokojenost).
-- Při zápisu se posouvá `expiration_time` i čas `economy_event` nabídky a fronta `economy_event_queue` se přeřadí podle času.
 - Hra přijme do nabídky i linku delší, než sama nabízí (až 12 úseků), a úseky z různých nabídek včetně trajektu. Dojetí takové linky zatím neověřené.
 - `departure_time_of_day` pozdější než čas savu hra vzala ještě týž den (ověřeno jednou); mezi úseky přidala 15 min pobytu.
 

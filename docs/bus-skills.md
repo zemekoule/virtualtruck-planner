@@ -19,6 +19,6 @@ Všechny mají 3 stupně (`mírné` / `náročné` / `obtížné` u typů zakáz
 
 ## Časy úseků podle `tight_schedule_rank`
 
-- Úsek město → město má ve všech nabídkách stejnou vzdálenost, `targets_base_times` i `targets_ferry_times`. `targets_times` závisí jen na `tight_schedule_rank` (např. Praha → Drážďany 100 / 95 / 90 / 85 min pro rank 0–3). Ověřeno na 6 528 kombinacích úsek + rank.
+- `targets_times` úseku závisí jen na `tight_schedule_rank` (např. Praha → Drážďany 100 / 95 / 90 / 85 min pro rank 0–3). Ověřeno na 6 528 kombinacích úsek + rank.
 - Vztah mezi ranky (1 711 dvojic měst se všemi čtyřmi ranky): `čas(r) ≈ (čas(0) − trajekt) × (1 − 0,05 × r) + trajekt`, čas na trajektu se nezkracuje.
 - S odchylkou do ±5 min sedí u všech, přesně jen asi u poloviny: hra zaokrouhluje na 5 min z mezivýsledku, který v savu není. Chybějící ranky proto planner nedopočítává a bere jen časy, které hra opravdu nabídla.
