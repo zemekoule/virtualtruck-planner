@@ -67,7 +67,9 @@ React a stávající české texty. Rust používá edici 2021 a [Cargo workspac
 Změnu příkazu ověř přes oba vstupy. Zachovej názvy argumentů v camelCase
 podle Serde a skutečná pole odpovědí v TypeScriptu. Vývojový server má
 přístup i k zapisujícím příkazům. Používej jej pouze v důvěryhodném lokálním
-prostředí. Tento server není API webové aplikace VirtualTruck.
+prostředí. Port UI zůstává na `127.0.0.1` a 8787 se na hostiteli nepublikuje.
+Dev-server před voláním jádra kontroluje metodu, cestu, `Origin`, typ obsahu
+a JSON (viz README). Při změně portu uprav i `ALLOWED_ORIGINS`. Tento server není API webové aplikace VirtualTruck.
 
 ## Formát, čtení a zápis
 

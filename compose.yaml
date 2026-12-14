@@ -34,7 +34,7 @@ services:
     <<: *dev
     command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     ports:
-      - "5190:5173"
+      - "127.0.0.1:5190:5173"
     depends_on:
       - server
 
