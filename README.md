@@ -33,6 +33,8 @@ docker compose up
 
 Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR` na kopii. Pozor na `docker compose run web …`: přes `depends_on` znovu vytvoří `server` s výchozí složkou ETS2, tedy se skutečným profilem – pouštěj s `--no-deps` a před zápisem ověř mount (`docker inspect`).
 
+Rozhraní je dostupné jen z tohoto počítače: port 5190 je publikovaný na `127.0.0.1` a dev-server (8787) zůstává v síti Compose. Dev-server přijme jen `POST /api/<příkaz>` s `Content-Type: application/json`, objektem JSON v těle a `Origin` `http://localhost:5190` nebo `http://127.0.0.1:5190`; jinak vrátí chybu a příkaz nespustí. Kontrola původu chrání před cizími stránkami v prohlížeči, ne před programy na tomto počítači – ty se k rozhraní dostanou dál.
+
 Uložené trasy se ve vývoji čtou a zapisují do stejného souboru jako v aplikaci (jinak `ROUTES_DIR`).
 
 Testy a kontrola Tauri části:

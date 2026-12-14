@@ -4,7 +4,11 @@ import { Ranks } from './skills'
 // In the app the commands go to Rust directly, in the browser to the dev server.
 export async function call<T>(cmd: string, args: object = {}): Promise<T> {
   if (isTauri()) return invoke<T>('call', { cmd, args })
-  const res = await fetch(`/api/${cmd}`, { method: 'POST', body: JSON.stringify(args) })
+  const res = await fetch(`/api/${cmd}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(args),
+  })
   const body = await res.json()
   if (!res.ok) throw body.error ?? res.statusText
   return body as T
