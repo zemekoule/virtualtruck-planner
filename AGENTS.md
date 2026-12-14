@@ -46,7 +46,7 @@ běžícího kontejneru přes `docker inspect`. Při samostatném spouštění
 | `docker compose up` | Izolované adresáře, vývoj na `http://localhost:5190` |
 | `docker compose run --rm server cargo test` | Testy workspace v připraveném vývojovém obrazu |
 | `docker compose run --rm server cargo check -p virtualtruck-planner` | Kontrola Tauri části v Linuxu |
-| `cargo test -p planner_core` | Rust, rychlá kontrola jádra používaná i v CI |
+| `cargo test -p planner_core` | Před PR spusť testy jádra lokálně. CI je spouští pouze při vydání. |
 | `npm ci` | Instalace podle `package-lock.json` v samostatném prostředí s Node 24 |
 | `npm run build` | Po instalaci závislostí provede TypeScript a Vite |
 
@@ -150,9 +150,11 @@ slot a nedotčený zdroj. Úspěšný test parseru nedokazuje načtení ve hře.
 
 Při přípravě vydání zvyš v PR shodně verzi v [tauri.conf.json](src-tauri/tauri.conf.json),
 [src-tauri/Cargo.toml](src-tauri/Cargo.toml) a [Cargo.lock](Cargo.lock) u balíčku
-`virtualtruck-planner`. Pouhá změna instrukcí vydání nevyžaduje. Až po samostatném
-pokynu musí značka `v*` na `main` odpovídat verzi. [Build](.github/workflows/build.yml)
-na macOS spouští testy jádra a Tauri build s `npm run build`. Ověř DMG,
+`virtualtruck-planner`. Pouhá změna instrukcí vydání nevyžaduje.
+[Build](.github/workflows/build.yml) spouští jen push značky `v*`.
+Značku vytvoř až na samostatný pokyn. Předem ověř, že commit patří do
+`main` a značka odpovídá verzi. Workflow tyto podmínky nekontroluje.
+Na macOS spouští testy jádra a Tauri build s `npm run build`. Ověř DMG,
 `latest.json` a podpis aktualizace. Rozliš ad-hoc podpis aplikace od podpisu
 aktualizací. Aktualizaci uživatel potvrzuje. Nezveřejňuj podpisové údaje.
 
@@ -187,8 +189,10 @@ Tento postup platí i pro změny dokumentace.
 4. Nejdřív commit, potom samostatně kontrola změn a bezpečnosti. Před každým
    PR použij `/code-review` a `/security-review`, jsou-li dostupné. Jinak proveď
    obě kontroly ručně a uveď omezení. Ověř nálezy a ukaž je s opravami a návrhem PR.
-5. Ověř vzdálený repozitář a rozsah souhlasu. Odešli jen pracovní větev.
-   Otevři PR do `main` nebo aktualizuj stávající PR úkolu. Při neúspěchu
+5. Ověř vzdálený repozitář. Push, otevření i aktualizaci PR proveď jen
+   s výslovným souhlasem uživatele pro danou akci, repozitář a větev.
+   Odešli jen pracovní větev. Pokud už pro úkol existuje PR do `main`,
+   aktualizuj ho. Jinak otevři nový PR do `main`. Při neúspěchu
    zachovej práci a popiš přesný stav. Ověř obě větve, seznam souborů a kontroly.
 6. Tělo PR piš česky. Shrň účel, změny, provedené i vynechané kontroly,
    dopady na ETS2, ATS a další projekty a případné pořadí souvisejících PR.
