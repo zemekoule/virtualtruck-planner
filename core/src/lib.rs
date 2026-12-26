@@ -23,7 +23,7 @@ use std::time::SystemTime;
 pub struct Planner {
     db: Mutex<Option<(PathBuf, SystemTime, Db)>>,
     /// Choosing a job takes several commands over one save, it is read again only after it changes.
-    freight: Mutex<Option<(PathBuf, SystemTime, Arc<FreightSave>)>>,
+    freight: Mutex<Option<(PathBuf, [SystemTime; 2], Arc<FreightSave>)>>,
     /// Held while the distance database is read, changed and stored.
     distances: Mutex<()>,
 }
@@ -287,9 +287,11 @@ impl Planner {
     }
 
     fn freight_save(&self, dir: &Path) -> Result<Arc<FreightSave>, String> {
-        let modified = std::fs::metadata(dir.join("game.sii"))
-            .and_then(|m| m.modified())
-            .map_err(|e| format!("{} nejde přečíst: {e}", dir.display()))?;
+        let modified = |file: &str| {
+            let path = dir.join(file);
+            std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| format!("{} nejde přečíst: {e}", path.display()))
+        };
+        let modified = [modified("game.sii")?, modified("info.sii")?];
         let mut cached = self.freight.lock().unwrap();
         if let Some((_, _, save)) = cached.as_ref().filter(|(d, t, _)| d == dir && *t == modified) {
             return Ok(save.clone());
@@ -334,6 +336,8 @@ impl Planner {
         let _lock = self.distances.lock().unwrap();
         let path = distances_path()?;
         let mut distances = Distances::load(&path)?;
+        // The game may have rewritten the save since it was opened.
+        distances.learn(save.offers(), save.game_time);
         let written = save.with_job(freight::data(), &distances, &a.job)?;
         // Noted before the save exists, otherwise a failure here would leave an estimate that looks like the game's distance.
         if distances.get(&a.job.source, &a.job.target).is_none() {

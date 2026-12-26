@@ -101,6 +101,10 @@ button.link {
   color: var(--ok);
 }
 
+.error {
+  color: var(--error);
+}
+
 .app {
   display: flex;
   flex-direction: column;

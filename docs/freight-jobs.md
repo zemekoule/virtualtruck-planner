@@ -20,6 +20,7 @@ Ověřeno ve hře (ATS, 26. 12. 2026): zakázka zapsaná do prázdného místa s
 - Dvojice návěsů se stejnou definicí, z nichž jeden má `oversize: true` (cedule), se dělí podle `oversize` nákladu.
 - `country_validity` návěsu musí obsahovat výchozí i cílový stát.
 - `maximum_distance` nákladu je v km.
+- `allowed_trailer_length` depa (`def/world/prefab*.sii`, 487 z 2193 dep) hra v nabídkách nedodržuje: asi 2 % z nich mají návěs delší, než je limit výchozího nebo cílového depa. Planner ho proto nehlídá.
 - Archivy všech DLC jsou nainstalované, i když je hráč nemá. Co má, je v `dependencies[]` v `info.sii` (`dlc|<id>|` nebo `rdlc|<id>|`, id z manifestu archivu). Náklady `x_…` jsou z vánoční akce.
 
 ## Počet kusů

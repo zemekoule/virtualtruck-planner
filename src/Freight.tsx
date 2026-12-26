@@ -57,13 +57,13 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   const fail = (e: unknown) => setError(String(e))
 
-  async function run(task: () => Promise<void>) {
+  async function run(task: () => Promise<void>, wanted = () => true) {
     setError('')
     setPending((n) => n + 1)
     try {
       await task()
     } catch (e) {
-      fail(e)
+      if (wanted()) fail(e)
     } finally {
       setPending((n) => n - 1)
     }
@@ -98,7 +98,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
         setSaves(list)
         setSavePath((current) => (list.some((s) => s.path === current) ? current : (list[0]?.path ?? '')))
       })
-      .catch(fail)
+      .catch((e) => current && fail(e))
     return () => {
       current = false
     }
@@ -108,10 +108,11 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const choice = useRef(0)
   const ask = <T,>(cmd: string, args: object, use: (answer: T) => void) => {
     const mine = ++choice.current
+    const wanted = () => mine === choice.current
     run(async () => {
       const answer = await call<T>(cmd, { save: savePath, ...args })
-      if (mine === choice.current) use(answer)
-    })
+      if (wanted()) use(answer)
+    }, wanted)
   }
 
   const byDistance = (list: Target[]) => list.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity))
@@ -176,7 +177,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     const mine = choice.current
     call<Target[]>('freight_targets', { save: savePath, source, cargo })
       .then((list) => mine === choice.current && setTargets(byDistance(list)))
-      .catch(fail)
+      .catch((e) => mine === choice.current && fail(e))
   }, [distancesRevision])
 
   const from = opened?.sources.find((p) => p.id === source)
@@ -227,7 +228,10 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             }))}
           />
         </label>
-        <button className={job ? '' : 'secondary'} disabled={!job || busy} onClick={() => setWriteOpen(true)}>
+        <button className={job ? '' : 'secondary'} disabled={!job || busy} onClick={() => {
+            setError('')
+            setWriteOpen(true)
+          }}>
           Zapsat do savu…
         </button>
       </header>
@@ -410,6 +414,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           name={saveName || defaultName}
           onName={setSaveName}
           busy={busy}
+          error={error}
           written={written}
           onWrite={write}
           onClose={() => {

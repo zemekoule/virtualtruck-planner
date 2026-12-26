@@ -8,12 +8,13 @@ type Props = {
   name: string
   onName: (name: string) => void
   busy: boolean
+  error: string
   written: string
   onWrite: () => void
   onClose: () => void
 }
 
-export default function FreightWriteDialog({ from, to, cargo, name, onName, busy, written, onWrite, onClose }: Props) {
+export default function FreightWriteDialog({ from, to, cargo, name, onName, busy, error, written, onWrite, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -37,11 +38,12 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
         <p>{cargo}</p>
         <label>
           Název savu
-          <input value={name} disabled={!!written} onChange={(e) => onName(e.target.value)} />
+          <input value={name} disabled={busy || !!written} onChange={(e) => onName(e.target.value)} />
         </label>
         <p className="muted small">
           Hra musí být zavřená. Původní save zůstane beze změny, zakázka se zapíše do nového očíslovaného savu.
         </p>
+        {error && <p className="error">{error}</p>}
         {written ? (
           <>
             <p className="ok">
