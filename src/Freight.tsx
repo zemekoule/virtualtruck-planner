@@ -2,7 +2,7 @@ import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ReactNode, useEffect, useRef, useState } from 'react'
 import { call, Cargo, Load, NewJob, OpenedFreightSave, Place, SaveEntry, Target, WrittenJob } from './api'
-import { KM_PER_MILE, miles, OFFER_DAYS } from './format'
+import { companyName, KM_PER_MILE, miles, OFFER_DAYS } from './format'
 import FreightWriteDialog from './FreightWriteDialog'
 import Select from './Select'
 import { bodyName, trailerLabels } from './trailers'
@@ -24,7 +24,9 @@ function loadDir(): string | null {
   }
 }
 
-const placeName = (p: Place) => `${p.city} – ${p.company}`
+const placeName = (p: Place) => `${p.city} – ${companyName(p)}`
+// A profile can exist both locally and in Steam Cloud under one name.
+const profileName = (s: SaveEntry) => (s.path.includes('steam_profiles') ? `${s.profile} (Steam)` : s.profile)
 const distanceText = (t: Target) => (t.km === null ? 'vzdálenost neznáme' : `${t.exact ? '' : 'asi '}${miles(t.km)} mil`)
 
 export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
@@ -114,6 +116,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     }, wanted)
   }
 
+  const byName = (list: Cargo[]) => list.sort((a, b) => a.name.localeCompare(b.name, 'cs'))
   const byDistance = (list: Target[]) => list.sort((a, b) => (a.km ?? Infinity) - (b.km ?? Infinity))
 
   const reset = (from: 'source' | 'cargo' | 'target') => {
@@ -145,7 +148,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const chooseSource = (id: string) => {
     setSource(id)
     reset('source')
-    ask<Cargo[]>('freight_cargo', { source: id }, (list) => setCargoes(list.sort((a, b) => a.name.localeCompare(b.name, 'cs'))))
+    ask<Cargo[]>('freight_cargo', { source: id }, (list) => setCargoes(byName(list)))
   }
 
   const chooseCargo = (id: string) => {
@@ -170,19 +173,36 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       setDistancesRevision((r) => r + 1)
     })
 
-  const shown = useRef('')
-  shown.current = `${savePath} ${source} ${cargo}`
+  const shown = useRef({ savePath, source, cargo, target })
+  shown.current = { savePath, source, cargo, target }
 
-  // Only the distances change, what the player has chosen stays.
+  // New distances can bring cargo and targets within their limit or put them out of it.
   useEffect(() => {
-    if (!cargo) return
-    // Another target or trailer does not make the new distances of this cargo worthless.
-    const wanted = () => shown.current === `${savePath} ${source} ${cargo}`
-    call<Target[]>('freight_targets', { save: savePath, source, cargo })
-      .then((list) => wanted() && setTargets(byDistance(list)))
-      .catch((e) => wanted() && fail(e))
+    if (!source) return
+    const wanted = () => shown.current.savePath === savePath && shown.current.source === source
+    run(async () => {
+      const goods = await call<Cargo[]>('freight_cargo', { save: savePath, source })
+      const list = cargo ? await call<Target[]>('freight_targets', { save: savePath, source, cargo }) : []
+      if (!wanted()) return
+      setCargoes(byName(goods))
+      // The player may have picked another cargo in the meantime.
+      const chosen = shown.current.cargo
+      if (chosen && !goods.some((c) => c.id === chosen)) {
+        choice.current++
+        setCargo('')
+        reset('cargo')
+        return
+      }
+      if (!cargo || chosen !== cargo) return
+      setTargets(byDistance(list))
+      if (shown.current.target && !list.some((t) => t.id === shown.current.target)) {
+        setTarget('')
+        reset('target')
+      }
+    }, wanted)
   }, [distancesRevision])
 
+  const save = saves.find((s) => s.path === savePath)
   const from = opened?.sources.find((p) => p.id === source)
   const to = targets.find((p) => p.id === target)
   const load = trailer === '' ? undefined : loads[+trailer]
@@ -225,7 +245,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             options={saves.map((s) => ({
               value: s.path,
               label: s.folder + (s.name ? ` – ${s.name}` : ''),
-              hint: new Date(s.modified * 1000).toLocaleString('cs'),
+              hint: `${profileName(s)}, ${new Date(s.modified * 1000).toLocaleString('cs')}`,
             }))}
           />
         </label>
@@ -332,7 +352,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                   <div>
                     <h2>{from.city}</h2>
                     <span className="muted">
-                      {from.company}, {from.state}
+                      {companyName(from)}, {from.state}
                     </span>
                   </div>
                   <div className="distance">
@@ -342,7 +362,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                   <div className="to">
                     <h2>{to.city}</h2>
                     <span className="muted">
-                      {to.company}, {to.state}
+                      {companyName(to)}, {to.state}
                     </span>
                   </div>
                 </div>
@@ -407,6 +427,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           from={from}
           to={to}
           cargo={cargoName}
+          profile={save ? profileName(save) : ''}
           name={saveName || defaultName}
           onName={setSaveName}
           busy={busy}

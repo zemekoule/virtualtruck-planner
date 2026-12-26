@@ -1,3 +1,5 @@
+import { Place } from './api'
+
 export const clock = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`
 export const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)
 
@@ -18,6 +20,8 @@ export function nextDeparture(gameTime: number, departure: number) {
   const now = gameTime % 1440
   return gameTime - now + departure + (departure < now ? 1440 : 0)
 }
+
+export const companyName = (p: Place) => (p.depot ? `${p.company} (${p.depot})` : p.company)
 
 export const KM_PER_MILE = 1.609344
 export const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))

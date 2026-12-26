@@ -130,6 +130,8 @@ impl Roads {
 pub struct Place {
     pub id: String,
     pub company: String,
+    /// Set when the company has more depots in the city, all under the same name.
+    pub depot: Option<String>,
     pub city: String,
     pub state: String,
     pub discovered: bool,
@@ -300,10 +302,13 @@ impl FreightSave {
 
     fn place(&self, data: &Data, id: &str) -> Option<Place> {
         let (company, country) = self.company(data, id)?;
+        let (token, city) = id.split_once('.')?;
+        let namesakes = data.companies.iter().filter(|(_, c)| c.name == company.name && c.cities.iter().any(|c| c == city));
         Some(Place {
             id: id.to_string(),
             company: company.name.clone(),
-            city: data.cities[id.split_once('.')?.1].name.clone(),
+            depot: (namesakes.count() > 1).then(|| token.to_string()),
+            city: data.cities[city].name.clone(),
             state: data.countries.get(country)?.name.clone(),
             discovered: self.companies[id].discovered,
         })
@@ -317,11 +322,16 @@ impl FreightSave {
         data.cargo.get(cargo).filter(|c| self.owns(&c.dlc))
     }
 
+    /// Whether a job with the cargo can be written: the save must also have a truck the game gives to it.
+    fn writable(&self, data: &Data, cargo: &str) -> bool {
+        self.cargo(data, cargo).is_some_and(|c| self.trucks.contains_key(&c.overweight))
+    }
+
     /// Companies a job can start from.
     pub fn sources(&self, data: &Data) -> Vec<Place> {
         let with_slot = self.companies.iter().filter(|(_, c)| !c.slots.is_empty());
         with_slot
-            .filter(|(id, _)| self.company(data, id).is_some_and(|(c, _)| c.ships.iter().any(|g| self.cargo(data, g).is_some())))
+            .filter(|(id, _)| self.company(data, id).is_some_and(|(c, _)| c.ships.iter().any(|g| self.writable(data, g))))
             .filter_map(|(id, _)| self.place(data, id))
             .collect()
     }
@@ -341,6 +351,7 @@ impl FreightSave {
         company
             .ships
             .iter()
+            .filter(|id| self.writable(data, id))
             .filter(|id| self.reachable(data, &estimates, distances, source, id).next().is_some())
             .map(|id| CargoOption { id: id.clone(), name: data.cargo[id].name.clone(), bodies: data.cargo[id].bodies.clone() })
             .collect()
@@ -612,6 +623,22 @@ mod tests {
         // Sheep travel 600 km at most.
         assert_eq!(targets("sheep"), [("mill.alpha".into(), Some(5), false), ("mill.gamma".into(), None, false)]);
         assert!(targets("tractor").is_empty());
+    }
+
+    #[test]
+    fn hides_cargo_without_a_truck_for_it() {
+        let data: Data = serde_json::from_str(DATA).unwrap();
+        let roads: Roads = serde_json::from_str(ROADS).unwrap();
+        let save = FreightSave::parse(save_text().replace("heavy/", ""), INFO).unwrap();
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha")), ["ore", "sheep"]);
+    }
+
+    #[test]
+    fn tells_depots_of_one_company_in_a_city_apart() {
+        let data: Data = serde_json::from_str(&DATA.replace("\"name\": \"Shop\"", "\"name\": \"Mill\"")).unwrap();
+        let save = FreightSave::parse(save_text(), INFO).unwrap();
+        let depot = |id| save.place(&data, id).unwrap().depot;
+        assert_eq!((depot("mill.beta"), depot("shop.beta"), depot("mill.alpha")), (Some("mill".into()), Some("shop".into()), None));
     }
 
     #[test]

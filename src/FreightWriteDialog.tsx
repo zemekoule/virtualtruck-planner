@@ -1,11 +1,12 @@
 import { useEffect } from 'react'
 import { Place, WrittenJob } from './api'
-import { miles } from './format'
+import { companyName, miles } from './format'
 
 type Props = {
   from: Place
   to: Place
   cargo: string
+  profile: string
   name: string
   onName: (name: string) => void
   busy: boolean
@@ -15,7 +16,7 @@ type Props = {
   onClose: () => void
 }
 
-export default function FreightWriteDialog({ from, to, cargo, name, onName, busy, error, written, onWrite, onClose }: Props) {
+export default function FreightWriteDialog({ from, to, cargo, profile, name, onName, busy, error, written, onWrite, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -29,14 +30,15 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
         <ul className="stops">
           <li>
             <span className="dot" />
-            {from.city} <span className="muted small">{from.company}</span>
+            {from.city} <span className="muted small">{companyName(from)}</span>
           </li>
           <li>
             <span className="dot" />
-            {to.city} <span className="muted small">{to.company}</span>
+            {to.city} <span className="muted small">{companyName(to)}</span>
           </li>
         </ul>
         <p>{cargo}</p>
+        <p className="muted small">Profil: {profile}</p>
         <label>
           Název savu
           <input value={name} disabled={busy || !!written} onChange={(e) => onName(e.target.value)} />
@@ -48,7 +50,7 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
         {written ? (
           <>
             <p className="ok">
-              Zapsáno do save/{written.folder}, vzdálenost {miles(written.km)} mil. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázku najdeš na trhu nákladů u firmy {from.company} ve
+              Zapsáno do save/{written.folder}, vzdálenost {miles(written.km)} mil. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázku najdeš na trhu nákladů u firmy {companyName(from)} ve
               městě {from.city}.
             </p>
             <div className="actions">
