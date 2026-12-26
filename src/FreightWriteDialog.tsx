@@ -22,7 +22,7 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
 
   return (
     <div className="overlay" onClick={onClose}>
-      <div className="dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="Zapsat do savu" onClick={(e) => e.stopPropagation()}>
         <h2>Zapsat do savu</h2>
         <ul className="stops">
           <li>

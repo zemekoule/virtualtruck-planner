@@ -51,19 +51,21 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [writeOpen, setWriteOpen] = useState(false)
   const [written, setWritten] = useState('')
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  // Several commands can run at once, a finished one must not unlock the dialog of a running write.
+  const [pending, setPending] = useState(0)
+  const busy = pending > 0
 
   const fail = (e: unknown) => setError(String(e))
 
   async function run(task: () => Promise<void>) {
     setError('')
-    setBusy(true)
+    setPending((n) => n + 1)
     try {
       await task()
     } catch (e) {
       fail(e)
     } finally {
-      setBusy(false)
+      setPending((n) => n - 1)
     }
   }
 
@@ -89,12 +91,17 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     } catch {
       // The folder is a convenience only.
     }
+    let current = true
     call<SaveEntry[]>('list_saves', { ets2Dir: dir })
       .then((list) => {
+        if (!current) return
         setSaves(list)
         setSavePath((current) => (list.some((s) => s.path === current) ? current : (list[0]?.path ?? '')))
       })
       .catch(fail)
+    return () => {
+      current = false
+    }
   }, [dir])
 
   // Each choice makes the answers to the earlier ones worthless.

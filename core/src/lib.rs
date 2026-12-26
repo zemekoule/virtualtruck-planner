@@ -337,7 +337,7 @@ impl Planner {
         let written = save.with_job(freight::data(), &distances, &a.job)?;
         // Noted before the save exists, otherwise a failure here would leave an estimate that looks like the game's distance.
         if distances.get(&a.job.source, &a.job.target).is_none() {
-            distances.mark_estimated(&a.job.source, &a.job.target, written.expires);
+            distances.mark_estimated(&a.job.source, &a.job.target, written.km, written.expires);
             distances.store(&path)?;
         }
         let folder = save::write_new(&a.save, &written.text, &a.name)?;

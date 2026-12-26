@@ -449,12 +449,13 @@ impl FreightSave {
         let mut text = format!("{}{new_body}{}", &self.text[..body.start()], &self.text[body.end()..]);
         let event = event_time(&job.source, slot.index).captures(&text).and_then(|c| c.get(1)).map(|m| m.range());
         text.replace_range(event.ok_or("Nabídce v savu chybí událost.")?, &expires.to_string());
-        Ok(Written { text: sort_event_queue(&text)?, expires })
+        Ok(Written { text: sort_event_queue(&text)?, km: distance.km, expires })
     }
 }
 
 pub struct Written {
     pub text: String,
+    pub km: u32,
     pub expires: u64,
 }
 

@@ -88,16 +88,12 @@ class Archive:
     def __init__(self, path):
         with open(path, 'rb') as f:
             self.data = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
-        magic, version, _, method, count, entries_size, meta_length, meta_size, entries_at, meta_at = struct.unpack_from('<4sHH4sIIIIQQ', self.data)
+        magic, version, _, method, _, entries_size, _, meta_size, entries_at, meta_at = struct.unpack_from('<4sHH4sIIIIQQ', self.data)
         if (magic, version, method) != (b'SCS#', 2, b'CITY'):
             raise ValueError(f'{path}: not a HashFS v2 archive')
-        table = self._unpack(entries_at, entries_size, count * 16)
-        self.meta = self._unpack(meta_at, meta_size, meta_length)
+        table = zlib.decompress(self.data[entries_at:entries_at + entries_size])
+        self.meta = zlib.decompress(self.data[meta_at:meta_at + meta_size])
         self.entries = {h: index for h, index, _, _ in struct.iter_unpack('<QIHH', table)}
-
-    def _unpack(self, at, packed, size):
-        raw = self.data[at:at + packed]
-        return raw if packed == size else zlib.decompress(raw)
 
     def read(self, path):
         """Contents of a file, or the raw listing of a directory; None when the archive does not have it."""
@@ -107,8 +103,9 @@ class Archive:
         head = u32(self.meta, index * 4)
         if head >> 24 not in (PLAIN, DIRECTORY):
             raise ValueError(f'{path}: not a plain file')
-        packed, size, _, at = struct.unpack_from('<IIII', self.meta, (head & 0xFFFFFF) * 4)
-        return self._unpack(at * 16, packed & 0xFFFFFFF, size & 0xFFFFFFF) if packed >> 28 else self.data[at * 16:at * 16 + (packed & 0xFFFFFFF)]
+        packed, _, _, at = struct.unpack_from('<IIII', self.meta, (head & 0xFFFFFF) * 4)
+        content = self.data[at * 16:at * 16 + (packed & 0xFFFFFFF)]
+        return zlib.decompress(content) if packed >> 28 else content
 
     def listing(self, path):
         """Names of the subdirectories and of the files directly in a directory."""

@@ -30,6 +30,7 @@ struct Known {
 #[derive(Serialize, Deserialize, PartialEq)]
 struct Estimated {
     pair: String,
+    km: u32,
     expires: u64,
 }
 
@@ -84,7 +85,7 @@ impl Distances {
         let mut changed = false;
         for offer in offers {
             let pair = pair(&offer.source, &offer.target);
-            if self.estimated.iter().any(|e| e.pair == pair && e.expires == offer.expires) {
+            if self.estimated.iter().any(|e| e.pair == pair && e.km == offer.distance.km && e.expires == offer.expires) {
                 continue;
             }
             if self.known.get(&pair).is_some_and(|k| k.game_time >= game_time) {
@@ -96,8 +97,8 @@ impl Distances {
         changed
     }
 
-    pub fn mark_estimated(&mut self, source: &str, target: &str, expires: u64) {
-        let estimated = Estimated { pair: pair(source, target), expires };
+    pub fn mark_estimated(&mut self, source: &str, target: &str, km: u32, expires: u64) {
+        let estimated = Estimated { pair: pair(source, target), km, expires };
         if !self.estimated.contains(&estimated) {
             self.estimated.push(estimated);
         }
@@ -133,7 +134,7 @@ mod tests {
     #[test]
     fn does_not_learn_its_own_estimate() {
         let mut d = Distances::default();
-        d.mark_estimated("a.x", "b.y", 5000);
+        d.mark_estimated("a.x", "b.y", 123, 5000);
         assert!(!d.learn(&[offer(123, 5000)], 700));
         assert_eq!(km(&d), None);
         assert!(d.learn(&[offer(140, 5600)], 800));
@@ -147,7 +148,7 @@ mod tests {
         assert!(Distances::load(&path).unwrap().is_empty());
         let mut d = Distances::default();
         d.learn(&[offer(100, 1)], 50);
-        d.mark_estimated("a.x", "c.z", 9);
+        d.mark_estimated("a.x", "c.z", 7, 9);
         d.store(&path).unwrap();
         let mut loaded = Distances::load(&path).unwrap();
         assert_eq!(km(&loaded), Some(100));
