@@ -257,8 +257,8 @@ impl Planner {
             "freight_open" => {
                 let a: SaveArgs = args(value)?;
                 let save = self.freight_save(&a.save)?;
-                let (_, known) = self.learn(&[(save.game_time, save.offers())])?;
-                Ok(json!({ "gameTime": save.game_time, "sources": save.sources(freight::data()), "distances": known }))
+                let (_, known) = self.learn(&[(save.saved_at, save.offers())])?;
+                Ok(json!({ "sources": save.sources(freight::data()), "distances": known }))
             }
             "freight_cargo" => {
                 let a: FreightArgs = args(value)?;
@@ -308,8 +308,8 @@ impl Planner {
         let mut distances = Distances::load(&path)?;
         let before = distances.len();
         let mut changed = false;
-        for (game_time, offers) in offers {
-            changed |= distances.learn(offers, *game_time);
+        for (saved_at, offers) in offers {
+            changed |= distances.learn(offers, *saved_at);
         }
         if changed {
             distances.store(&path)?;
@@ -326,7 +326,7 @@ impl Planner {
             .filter(|p| p.join("game.sii").is_file())
             .collect();
         // Only the offers are kept, the texts of all the saves would take hundreds of megabytes.
-        let saves: Vec<_> = folders.iter().filter_map(|f| freight::open(f).ok()).map(|s| (s.game_time, s.into_offers())).collect();
+        let saves: Vec<_> = folders.iter().filter_map(|f| freight::open(f).ok()).map(|s| (s.saved_at, s.into_offers())).collect();
         let (before, total) = self.learn(&saves.iter().map(|(t, o)| (*t, o.as_slice())).collect::<Vec<_>>())?;
         Ok(json!({ "added": total - before, "total": total, "saves": saves.len(), "unreadable": folders.len() - saves.len() }))
     }
@@ -337,7 +337,7 @@ impl Planner {
         let path = distances_path()?;
         let mut distances = Distances::load(&path)?;
         // The game may have rewritten the save since it was opened.
-        distances.learn(save.offers(), save.game_time);
+        distances.learn(save.offers(), save.saved_at);
         let written = save.with_job(freight::data(), &distances, &a.job)?;
         // Noted before the save exists, otherwise a failure here would leave an estimate that looks like the game's distance.
         if distances.get(&a.job.source, &a.job.target).is_none() {
@@ -345,7 +345,7 @@ impl Planner {
             distances.store(&path)?;
         }
         let folder = save::write_new(&a.save, &written.text, &a.name)?;
-        Ok(json!({ "folder": folder.file_name().map(|n| n.to_string_lossy().into_owned()) }))
+        Ok(json!({ "folder": folder.file_name().map(|n| n.to_string_lossy().into_owned()), "km": written.km }))
     }
 
     fn new_offer(&self, save: &save::Save, db: &Path, item: &Item) -> Result<save::NewOffer, String> {

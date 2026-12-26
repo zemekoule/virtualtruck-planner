@@ -28,8 +28,9 @@ export type QueuedItem = WriteItem & { label: string; departureAt: number; arriv
 
 // ATS freight market. `id` of a company is `<company>.<city>`.
 export type Place = { id: string; company: string; city: string; state: string; discovered: boolean }
-export type OpenedFreightSave = { gameTime: number; sources: Place[]; distances: number }
+export type OpenedFreightSave = { sources: Place[]; distances: number }
 export type Cargo = { id: string; name: string; bodies: string[] }
 export type Target = Place & { km: number | null; exact: boolean }
 export type Load = { variant: string; definition: string; body: string; chain: string | null; axles: number; units: number; mass: number }
+export type WrittenJob = { folder: string; km: number }
 export type NewJob = { source: string; target: string; cargo: string; variant: string; definition: string; urgency: number; km: number | null }

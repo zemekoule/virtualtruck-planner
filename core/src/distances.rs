@@ -23,7 +23,8 @@ fn is_zero(value: &u32) -> bool {
 struct Known {
     #[serde(flatten)]
     distance: Distance,
-    game_time: u64,
+    /// Real time of the save in seconds; game clocks of different profiles cannot be compared.
+    saved_at: u64,
 }
 
 /// An offer the planner wrote with an estimated distance, so that it is not taken for the game's own.
@@ -81,17 +82,17 @@ impl Distances {
     }
 
     /// Takes the distances over from the offers of a save; the later save wins. Returns whether anything changed.
-    pub fn learn(&mut self, offers: &[Offer], game_time: u64) -> bool {
+    pub fn learn(&mut self, offers: &[Offer], saved_at: u64) -> bool {
         let mut changed = false;
         for offer in offers {
             let pair = pair(&offer.source, &offer.target);
             if self.estimated.iter().any(|e| e.pair == pair && e.km == offer.distance.km && e.expires == offer.expires) {
                 continue;
             }
-            if self.known.get(&pair).is_some_and(|k| k.game_time >= game_time) {
+            if self.known.get(&pair).is_some_and(|k| k.saved_at >= saved_at) {
                 continue;
             }
-            self.known.insert(pair, Known { distance: offer.distance, game_time });
+            self.known.insert(pair, Known { distance: offer.distance, saved_at });
             changed = true;
         }
         changed

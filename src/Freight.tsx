@@ -1,16 +1,14 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { ReactNode, useEffect, useRef, useState } from 'react'
-import { call, Cargo, Load, NewJob, OpenedFreightSave, Place, SaveEntry, Target } from './api'
-import { clock, OFFER_DAYS, weekday } from './format'
+import { call, Cargo, Load, NewJob, OpenedFreightSave, Place, SaveEntry, Target, WrittenJob } from './api'
+import { KM_PER_MILE, miles, OFFER_DAYS } from './format'
 import FreightWriteDialog from './FreightWriteDialog'
 import Select from './Select'
 import { bodyName, trailerLabels } from './trailers'
 
-const KM_PER_MILE = 1.609344
 // 10 000 km, the most the core writes (MAX_DISTANCE_KM in core/src/freight.rs).
 const MAX_MILES = 6213
-const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))
 const pounds = (kg: number) => `${Math.round(kg * 2.20462).toLocaleString('cs')} lb`
 
 const URGENCY = ['Běžná', 'Důležitá', 'Spěšná']
@@ -18,11 +16,11 @@ const URGENCY = ['Běžná', 'Důležitá', 'Spěšná']
 type Tab = 'planner' | 'settings'
 type Learned = { added: number; total: number; saves: number; unreadable: number }
 
-function loadDir(): string {
+function loadDir(): string | null {
   try {
-    return localStorage.getItem('atsDir') ?? ''
+    return localStorage.getItem('atsDir') || null
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -30,6 +28,7 @@ const placeName = (p: Place) => `${p.city} – ${p.company}`
 const distanceText = (t: Target) => (t.km === null ? 'vzdálenost neznáme' : `${t.exact ? '' : 'asi '}${miles(t.km)} mil`)
 
 export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
+  // null until the default folder is known, an emptied field stays empty.
   const [dir, setDir] = useState(loadDir)
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
@@ -49,7 +48,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [learned, setLearned] = useState<Learned | null>(null)
   const [saveName, setSaveName] = useState('')
   const [writeOpen, setWriteOpen] = useState(false)
-  const [written, setWritten] = useState('')
+  const [written, setWritten] = useState<WrittenJob | null>(null)
   const [error, setError] = useState('')
   // Several commands can run at once, a finished one must not unlock the dialog of a running write.
   const [pending, setPending] = useState(0)
@@ -78,14 +77,14 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }, [writeOpen])
 
   useEffect(() => {
-    if (dir) return
+    if (dir !== null) return
     call<{ atsDir: string | null }>('default_paths')
       .then((p) => setDir(p.atsDir ?? ''))
       .catch(fail)
   }, [dir])
 
   useEffect(() => {
-    if (!dir) return
+    if (dir === null) return
     try {
       localStorage.setItem('atsDir', dir)
     } catch {
@@ -171,13 +170,17 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       setDistancesRevision((r) => r + 1)
     })
 
+  const shown = useRef('')
+  shown.current = `${savePath} ${source} ${cargo}`
+
   // Only the distances change, what the player has chosen stays.
   useEffect(() => {
     if (!cargo) return
-    const mine = choice.current
+    // Another target or trailer does not make the new distances of this cargo worthless.
+    const wanted = () => shown.current === `${savePath} ${source} ${cargo}`
     call<Target[]>('freight_targets', { save: savePath, source, cargo })
-      .then((list) => mine === choice.current && setTargets(byDistance(list)))
-      .catch((e) => mine === choice.current && fail(e))
+      .then((list) => wanted() && setTargets(byDistance(list)))
+      .catch((e) => wanted() && fail(e))
   }, [distancesRevision])
 
   const from = opened?.sources.find((p) => p.id === source)
@@ -195,12 +198,10 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       ? { source, target, cargo, variant: load.variant, definition: load.definition, urgency, km }
       : null
   const defaultName = from && to ? `${from.city} - ${to.city}` : ''
-  const expires = (opened?.gameTime ?? 0) + OFFER_DAYS * 1440
 
   const write = () =>
     run(async () => {
-      const res = await call<{ folder: string }>('freight_write', { save: savePath, job, name: saveName || defaultName })
-      setWritten(res.folder)
+      setWritten(await call<WrittenJob>('freight_write', { save: savePath, job, name: saveName || defaultName }))
       setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: dir }))
     })
 
@@ -252,9 +253,6 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
               {!opened && <p className="muted">{busy ? 'Načítám save…' : 'Vyber save nahoře.'}</p>}
               {opened && (
                 <>
-                  <p className="muted small">
-                    Herní čas savu: {weekday(opened.gameTime)} {clock(opened.gameTime % 1440)}
-                  </p>
                   <label>
                     Odkud
                     <Select
@@ -366,10 +364,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                     <span>návěs firmy</span>
                   </div>
                   <div>
-                    <b>
-                      {weekday(expires)} {clock(expires % 1440)}
-                    </b>
-                    <span>do kdy ji můžeš vzít</span>
+                    <b>{OFFER_DAYS} herní dny</b>
+                    <span>platnost od času v savu</span>
                   </div>
                 </div>
               </div>
@@ -385,7 +381,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           <div className="card">
             <label>
               Složka ATS
-              <input value={dir} onChange={(e) => setDir(e.target.value)} />
+              <input value={dir ?? ''} onChange={(e) => setDir(e.target.value)} />
             </label>
           </div>
           <div className="card">
@@ -421,7 +417,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             // The answer of a running write would otherwise show up over the next job.
             if (busy) return
             setWriteOpen(false)
-            setWritten('')
+            setWritten(null)
           }}
         />
       )}

@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
-import { Place } from './api'
+import { Place, WrittenJob } from './api'
+import { miles } from './format'
 
 type Props = {
   from: Place
@@ -9,7 +10,7 @@ type Props = {
   onName: (name: string) => void
   busy: boolean
   error: string
-  written: string
+  written: WrittenJob | null
   onWrite: () => void
   onClose: () => void
 }
@@ -47,7 +48,7 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
         {written ? (
           <>
             <p className="ok">
-              Zapsáno do save/{written}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázku najdeš na trhu nákladů u firmy {from.company} ve
+              Zapsáno do save/{written.folder}, vzdálenost {miles(written.km)} mil. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázku najdeš na trhu nákladů u firmy {from.company} ve
               městě {from.city}.
             </p>
             <div className="actions">

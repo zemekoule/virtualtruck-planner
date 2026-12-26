@@ -18,3 +18,6 @@ export function nextDeparture(gameTime: number, departure: number) {
   const now = gameTime % 1440
   return gameTime - now + departure + (departure < now ? 1440 : 0)
 }
+
+export const KM_PER_MILE = 1.609344
+export const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))

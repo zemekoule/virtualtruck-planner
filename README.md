@@ -19,7 +19,7 @@ Aplikace pro Euro Truck Simulator 2 a American Truck Simulator. V ETS2 z databá
 ## Kamiony v ATS
 
 - Zakázka se skládá z výchozí firmy, nákladu, cílové firmy, návěsu a naléhavosti. Nabízí se jen to, co podle dat hry může vzniknout: co firma odesílá, kdo to přijímá a který návěs to uveze. Náklady a návěsy z DLC, která hráč nemá, v nabídce nejsou.
-- Zapíše se do nového očíslovaného savu na trh nákladů (Freight Market) výchozí firmy a vydrží 3 herní dny. Jede se vlastním tahačem s návěsem firmy. Zakázky pro vlastní návěs, World of Trucks ani speciální přepravy planner nezapisuje.
+- Zapíše se do nového očíslovaného savu na trh nákladů (Freight Market) výchozí firmy a vydrží 3 herní dny. Jede se vlastním tahačem s návěsem firmy. Zakázky pro vlastní návěs, World of Trucks ani speciální přepravy planner nezapisuje. Dovednosti řidiče (ADR, dálkové a další zakázky) nekontroluje.
 - Vzdálenosti, které spočítala hra, si planner ukládá z otevřených savů do `ats-distances.json` vedle uložených tras, v Nastavení je načte ze všech savů profilu. Když vzdálenost nezná, odhadne ji z mapy a jde ručně upravit. Hra podle ní počítá odměnu.
 
 Co víme o savu, nabídkách linek, nákladních zakázkách a herním čase, je v [`docs/`](docs/).

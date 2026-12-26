@@ -200,6 +200,8 @@ struct SavedCompany {
 pub struct FreightSave {
     text: String,
     pub game_time: u64,
+    /// Real time of the save in seconds.
+    pub saved_at: u64,
     dlcs: HashSet<String>,
     companies: BTreeMap<String, SavedCompany>,
     offers: Vec<Offer>,
@@ -233,6 +235,7 @@ impl FreightSave {
             .captures(&text)
             .and_then(|c| c[1].parse().ok())
             .ok_or("V savu chybí herní čas (game_time).")?;
+        let saved_at = re(r"(?m)^ file_time: (\d+)$").captures(info).and_then(|c| c[1].parse().ok()).ok_or("V savu chybí čas uložení (file_time).")?;
         // The archives of all DLCs are installed, only this list tells which ones the player has.
         let dlcs = re(r#""r?dlc\|(\w+)\|"#).captures_iter(info).map(|c| c[1].to_string()).collect();
         let events: HashSet<(&str, usize)> = re(r"(?m)^economy_event : \S+ \{\n time: \d+\n unit_link: company\.volatile\.(\S+)\n param: (\d+)$")
@@ -277,7 +280,7 @@ impl FreightSave {
             }
             companies.insert(id.to_string(), SavedCompany { discovered: body.contains(" discovered: true\n"), slots });
         }
-        Ok(FreightSave { game_time, dlcs, companies, offers, trucks, text })
+        Ok(FreightSave { game_time, saved_at, dlcs, companies, offers, trucks, text })
     }
 
     pub fn offers(&self) -> &[Offer] {
@@ -516,7 +519,7 @@ mod tests {
         "roads": [[1, 5000, 2, 900000], [2, 500400], [], []]
     }"#;
 
-    const INFO: &str = "SiiNunit\n{\nsave_container : _a {\n name: \"\"\n dependencies: 1\n dependencies[0]: \"dlc|ats_nevada|DLC - Nevada\"\n}\n}\n";
+    const INFO: &str = "SiiNunit\n{\nsave_container : _a {\n name: \"\"\n file_time: 1700000000\n dependencies: 1\n dependencies[0]: \"dlc|ats_nevada|DLC - Nevada\"\n}\n}\n";
 
     fn company(id: &str, offers: &[&str]) -> String {
         let slots: String = offers.iter().enumerate().map(|(i, o)| format!(" job_offer[{i}]: {o}\n")).collect();
@@ -584,6 +587,7 @@ mod tests {
     #[test]
     fn offers_only_what_the_company_ships_and_the_player_owns() {
         let (data, save) = sample();
+        assert_eq!((save.game_time, save.saved_at), (1000, 1_700_000_000));
         let (roads, none): (Roads, _) = (serde_json::from_str(ROADS).unwrap(), Distances::default());
         assert_eq!(save.sources(&data).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mine.alpha", "mine.beta"]);
         // The tractor needs a DLC the save does not list.
@@ -597,7 +601,7 @@ mod tests {
         let (data, save) = sample();
         let roads: Roads = serde_json::from_str(ROADS).unwrap();
         let mut distances = Distances::default();
-        distances.learn(save.offers(), save.game_time);
+        distances.learn(save.offers(), save.saved_at);
         let targets = |cargo| -> Vec<(String, Option<u32>, bool)> {
             save.targets(&data, &roads, &distances, "mine.alpha", cargo).into_iter().map(|t| (t.place.id, t.km, t.exact)).collect()
         };
