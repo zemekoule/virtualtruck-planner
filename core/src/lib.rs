@@ -262,7 +262,8 @@ impl Planner {
             }
             "freight_cargo" => {
                 let a: FreightArgs = args(value)?;
-                Ok(json!(self.freight_save(&a.save)?.cargo_from(freight::data(), &a.source)))
+                let distances = Distances::load(&distances_path()?)?;
+                Ok(json!(self.freight_save(&a.save)?.cargo_from(freight::data(), freight::roads(), &distances, &a.source)))
             }
             "freight_targets" => {
                 let a: FreightArgs = args(value)?;

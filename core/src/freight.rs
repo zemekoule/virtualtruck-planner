@@ -203,7 +203,7 @@ pub struct FreightSave {
     dlcs: HashSet<String>,
     companies: BTreeMap<String, SavedCompany>,
     offers: Vec<Offer>,
-    /// Trucks of quick jobs in the save's offers, by whether they carry overweight cargo.
+    /// Trucks of quick jobs in the save, by whether they are heavy.
     trucks: HashMap<bool, String>,
 }
 
@@ -224,11 +224,11 @@ fn event_time(company: &str, index: usize) -> Regex {
 }
 
 pub fn open(save_dir: &Path) -> Result<FreightSave, String> {
-    FreightSave::parse(data(), read_sii(&save_dir.join("game.sii"))?, &read_sii(&save_dir.join("info.sii"))?)
+    FreightSave::parse(read_sii(&save_dir.join("game.sii"))?, &read_sii(&save_dir.join("info.sii"))?)
 }
 
 impl FreightSave {
-    pub fn parse(data: &Data, text: String, info: &str) -> Result<Self, String> {
+    pub fn parse(text: String, info: &str) -> Result<Self, String> {
         let game_time = re(r"(?m)^ game_time: (\d+)$")
             .captures(&text)
             .and_then(|c| c[1].parse().ok())
@@ -254,7 +254,7 @@ impl FreightSave {
                 let number = |key: &str| job.get(key).and_then(|v| v.parse::<u32>().ok());
                 let cargo = job.get("cargo").and_then(|c| c.strip_prefix("cargo."));
                 let expires = job.get("expiration_time").and_then(|v| v.parse().ok()).unwrap_or(0);
-                if let (Some(cargo), Some(target)) = (cargo, job.get("target")) {
+                if let Some(target) = job.get("target").filter(|_| cargo.is_some()) {
                     if let (Some(km), Some(ferry_time), Some(ferry_price)) =
                         (number("shortest_distance_km").filter(|km| *km > 0), number("ferry_time"), number("ferry_price"))
                     {
@@ -265,9 +265,10 @@ impl FreightSave {
                             expires,
                         });
                     }
-                    if let (Some(cargo), Some(truck)) = (data.cargo.get(cargo), job.get("company_truck")) {
-                        trucks.entry(cargo.overweight).or_insert_with(|| truck.to_string());
-                    }
+                }
+                // Empty slots keep the truck of their last offer.
+                if let Some(truck) = job.get("company_truck").filter(|t| !matches!(**t, "null" | "\"\"")) {
+                    trucks.entry(truck.contains("heavy/")).or_insert_with(|| truck.to_string());
                 }
                 // Without its event the game would never clear the offer.
                 if events.contains(&(id, index)) {
@@ -331,29 +332,42 @@ impl FreightSave {
         })
     }
 
-    pub fn cargo_from(&self, data: &Data, source: &str) -> Vec<CargoOption> {
+    pub fn cargo_from(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str) -> Vec<CargoOption> {
         let Some((company, _)) = self.company(data, source) else { return Vec::new() };
+        let estimates = roads.from(source);
         company
             .ships
             .iter()
-            .filter(|id| self.takers(data, source, id).next().is_some())
+            .filter(|id| self.reachable(data, &estimates, distances, source, id).next().is_some())
             .map(|id| CargoOption { id: id.clone(), name: data.cargo[id].name.clone(), bodies: data.cargo[id].bodies.clone() })
             .collect()
     }
 
     pub fn targets(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str, cargo: &str) -> Vec<Target> {
-        let Some(limit) = self.shipped(data, source, cargo).map(|c| c.max_distance) else { return Vec::new() };
+        if self.shipped(data, source, cargo).is_none() {
+            return Vec::new();
+        }
         let estimates = roads.from(source);
-        self.takers(data, source, cargo)
-            .filter_map(|id| {
-                let known = distances.get(source, id).map(|d| d.km);
-                let km = known.or_else(|| estimates.get(id).copied());
-                if limit > 0 && km.is_some_and(|km| km > limit) {
-                    return None;
-                }
-                Some(Target { place: self.place(data, id)?, km, exact: known.is_some() })
-            })
+        self.reachable(data, &estimates, distances, source, cargo)
+            .filter_map(|(id, km, exact)| Some(Target { place: self.place(data, id)?, km, exact }))
             .collect()
+    }
+
+    /// Takers no farther than the cargo may travel, with the distance and whether it comes from the game.
+    fn reachable<'a>(
+        &'a self,
+        data: &'a Data,
+        estimates: &'a HashMap<&str, u32>,
+        distances: &'a Distances,
+        source: &'a str,
+        cargo: &'a str,
+    ) -> impl Iterator<Item = (&'a str, Option<u32>, bool)> + 'a {
+        let limit = data.cargo.get(cargo).map_or(0, |c| c.max_distance);
+        self.takers(data, source, cargo).filter_map(move |id| {
+            let known = distances.get(source, id).map(|d| d.km);
+            let km = known.or_else(|| estimates.get(id).copied());
+            (limit == 0 || km.is_none_or(|km| km <= limit)).then_some((id, km, known.is_some()))
+        })
     }
 
     fn shipped<'a>(&self, data: &'a Data, source: &str, cargo: &str) -> Option<&'a Cargo> {
@@ -425,10 +439,7 @@ impl FreightSave {
         let expires = self.game_time + HOLD_MINUTES;
 
         let body = job_body(&slot.name).captures(&self.text).and_then(|c| c.get(1)).ok_or("Nabídka v savu chybí.")?;
-        let truck = match self.trucks.get(&goods.overweight) {
-            Some(truck) => truck.as_str(),
-            None => fields(body.as_str()).get("company_truck").copied().ok_or("Nabídce v savu chybí company_truck.")?,
-        };
+        let truck = self.trucks.get(&goods.overweight).ok_or("V savu není tahač, který hra k takovému nákladu dává. Zkus novější save.")?;
         let new_body = format!(
             " target: \"{}\"\n expiration_time: {expires}\n urgency: {}\n shortest_distance_km: {}\n ferry_time: {}\n ferry_price: {}\n \
              cargo: cargo.{}\n company_truck: {truck}\n trailer_variant: trailer.{}\n trailer_definition: trailer_def.{}\n \
@@ -512,9 +523,10 @@ mod tests {
     }
 
     fn offer(name: &str, target: &str, cargo: &str, km: u32, expires: &str) -> String {
+        let truck = if cargo == "cargo.crane" { format!("\"heavy/truck_{name}\"") } else { format!("truck_{name}") };
         format!(
             "job_offer_data : {name} {{\n target: \"{target}\"\n expiration_time: {expires}\n urgency: 1\n shortest_distance_km: {km}\n ferry_time: 0\n \
-             ferry_price: 0\n cargo: {cargo}\n company_truck: truck_{name}\n trailer_variant: null\n trailer_definition: null\n units_count: 0\n \
+             ferry_price: 0\n cargo: {cargo}\n company_truck: {truck}\n trailer_variant: null\n trailer_definition: null\n units_count: 0\n \
              fill_ratio: 1\n trailer_place: 0\n}}\n\n"
         )
     }
@@ -544,7 +556,7 @@ mod tests {
 
     fn sample() -> (Data, FreightSave) {
         let data: Data = serde_json::from_str(DATA).unwrap();
-        let save = FreightSave::parse(&data, save_text(), INFO).unwrap();
+        let save = FreightSave::parse(save_text(), INFO).unwrap();
         (data, save)
     }
 
@@ -571,11 +583,12 @@ mod tests {
     #[test]
     fn offers_only_what_the_company_ships_and_the_player_owns() {
         let (data, save) = sample();
+        let (roads, none): (Roads, _) = (serde_json::from_str(ROADS).unwrap(), Distances::default());
         assert_eq!(save.sources(&data).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mine.alpha", "mine.beta"]);
         // The tractor needs a DLC the save does not list.
-        assert_eq!(ids(&save.cargo_from(&data, "mine.alpha")), ["ore", "crane", "sheep"]);
-        let owner = FreightSave::parse(&data, save_text(), &INFO.replace("dlc|ats_nevada", "rdlc|ats_farm")).unwrap();
-        assert_eq!(ids(&owner.cargo_from(&data, "mine.alpha")), ["ore", "crane", "tractor", "sheep"]);
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &none, "mine.alpha")), ["ore", "crane", "sheep"]);
+        let owner = FreightSave::parse(save_text(), &INFO.replace("dlc|ats_nevada", "rdlc|ats_farm")).unwrap();
+        assert_eq!(ids(&owner.cargo_from(&data, &roads, &none, "mine.alpha")), ["ore", "crane", "tractor", "sheep"]);
     }
 
     #[test]
@@ -594,6 +607,13 @@ mod tests {
         // Sheep travel 600 km at most.
         assert_eq!(targets("sheep"), [("mill.alpha".into(), Some(5), false), ("mill.gamma".into(), None, false)]);
         assert!(targets("tractor").is_empty());
+    }
+
+    #[test]
+    fn hides_cargo_that_may_not_travel_as_far_as_its_takers() {
+        let (data, save) = sample();
+        let roads: Roads = serde_json::from_str(&ROADS.replace("[1, 5000, 2, 900000]", "[1, 601000, 3, 700000]")).unwrap();
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha")), ["ore", "crane"]);
     }
 
     #[test]
@@ -650,8 +670,11 @@ mod tests {
         };
         let text = save.with_job(&data, &Distances::default(), &crane).unwrap().text;
         assert!(block(&text, "soon").contains(" target: \"mill.alpha\"\n"));
-        assert!(block(&text, "soon").contains(" company_truck: truck_soon\n"));
+        assert!(block(&text, "soon").contains(" company_truck: \"heavy/truck_soon\"\n"));
         assert_eq!(block(&text, "late"), block(&save.text, "late"));
+
+        let without_heavy = FreightSave::parse(save_text().replace("heavy/", ""), INFO).unwrap();
+        assert!(without_heavy.with_job(&data, &Distances::default(), &crane).is_err());
     }
 
     #[test]

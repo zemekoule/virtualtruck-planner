@@ -87,8 +87,7 @@ impl Distances {
             if self.estimated.iter().any(|e| e.pair == pair && e.expires == offer.expires) {
                 continue;
             }
-            let known = self.known.get(&pair);
-            if known.is_some_and(|k| k.game_time > game_time || k.distance == offer.distance) {
+            if self.known.get(&pair).is_some_and(|k| k.game_time >= game_time) {
                 continue;
             }
             self.known.insert(pair, Known { distance: offer.distance, game_time });
@@ -121,8 +120,10 @@ mod tests {
     fn later_save_wins() {
         let mut d = Distances::default();
         assert!(d.learn(&[offer(100, 1)], 50));
-        assert!(!d.learn(&[offer(100, 1)], 60));
         assert!(!d.learn(&[offer(90, 1)], 40));
+        // Confirmed at 60, a save from 55 no longer changes it.
+        assert!(d.learn(&[offer(100, 1)], 60));
+        assert!(!d.learn(&[offer(90, 1)], 55));
         assert_eq!(km(&d), Some(100));
         assert!(d.learn(&[offer(110, 1)], 70));
         assert_eq!((km(&d), d.len()), (Some(110), 1));

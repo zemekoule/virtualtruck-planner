@@ -57,7 +57,7 @@ export default function FreightWriteDialog({ from, to, cargo, name, onName, busy
             <button disabled={busy || !name} onClick={onWrite}>
               {busy ? 'Zapisuji…' : 'Zapsat zakázku'}
             </button>
-            <button className="secondary" onClick={onClose}>
+            <button className="secondary" disabled={busy} onClick={onClose}>
               Zavřít
             </button>
           </div>

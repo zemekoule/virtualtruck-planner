@@ -8,6 +8,8 @@ import Select from './Select'
 import { bodyName, trailerLabels } from './trailers'
 
 const KM_PER_MILE = 1.609344
+// 10 000 km, the most the core writes (MAX_DISTANCE_KM in core/src/freight.rs).
+const MAX_MILES = 6213
 const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))
 const pounds = (kg: number) => `${Math.round(kg * 2.20462).toLocaleString('cs')} lb`
 
@@ -43,6 +45,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   // Miles typed by the player instead of the estimate.
   const [typedMiles, setTypedMiles] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('planner')
+  const [distancesRevision, setDistancesRevision] = useState(0)
   const [learned, setLearned] = useState<Learned | null>(null)
   const [saveName, setSaveName] = useState('')
   const [writeOpen, setWriteOpen] = useState(false)
@@ -156,8 +159,17 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     run(async () => {
       setLearned(null)
       setLearned(await call<Learned>('freight_learn', { save: savePath }))
-      if (cargo) setTargets(byDistance(await call<Target[]>('freight_targets', { save: savePath, source, cargo })))
+      setDistancesRevision((r) => r + 1)
     })
+
+  // Only the distances change, what the player has chosen stays.
+  useEffect(() => {
+    if (!cargo) return
+    const mine = choice.current
+    call<Target[]>('freight_targets', { save: savePath, source, cargo })
+      .then((list) => mine === choice.current && setTargets(byDistance(list)))
+      .catch(fail)
+  }, [distancesRevision])
 
   const from = opened?.sources.find((p) => p.id === source)
   const to = targets.find((p) => p.id === target)
@@ -167,7 +179,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   // The same name can be two cargoes, loose and in a container for example.
   const cargoHint = (c: Cargo) => (cargoes.filter((o) => o.name === c.name).length > 1 ? bodyName(c.bodies[0]) : undefined)
 
-  const typed = typedMiles === null ? null : /^\d{1,4}$/.test(typedMiles) && +typedMiles > 0 ? Math.round(+typedMiles * KM_PER_MILE) : NaN
+  const typed = typedMiles === null ? null : /^\d{1,4}$/.test(typedMiles) && +typedMiles > 0 && +typedMiles <= MAX_MILES ? Math.round(+typedMiles * KM_PER_MILE) : NaN
   const km = to?.exact ? to.km : (typed ?? to?.km ?? null)
   const job: NewJob | null =
     from && to && load && km !== null && !Number.isNaN(km)
@@ -293,7 +305,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                               ? 'Tuhle vzdálenost neznáme a z mapy ji nejde spočítat, zadej ji ručně.'
                               : 'Odhad z mapy, můžeš ho upravit. Podle vzdálenosti hra počítá odměnu.'}
                           </p>
-                          {km === null || Number.isNaN(km) ? <p className="warn small">Zadej celé číslo od 1 do 9999.</p> : null}
+                          {km === null || Number.isNaN(km) ? <p className="warn small">Zadej celé číslo od 1 do {MAX_MILES}.</p> : null}
                         </>
                       )}
                     </>
@@ -393,6 +405,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           written={written}
           onWrite={write}
           onClose={() => {
+            // The answer of a running write would otherwise show up over the next job.
+            if (busy) return
             setWriteOpen(false)
             setWritten('')
           }}
