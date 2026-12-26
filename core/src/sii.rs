@@ -41,7 +41,8 @@ pub fn decode(raw: &[u8]) -> Result<String, String> {
     if !plain.starts_with(b"SiiNunit") {
         return Err("Soubor není save hry (chybí SiiNunit).".into());
     }
-    Ok(String::from_utf8_lossy(&plain).into_owned())
+    // Some tools and the game on Windows end lines with CRLF.
+    Ok(String::from_utf8_lossy(&plain).replace("\r\n", "\n"))
 }
 
 /// The decoder writes strings as raw UTF-8, the game writes non-ASCII bytes as `\xNN`; they only occur inside quoted strings.
@@ -170,6 +171,11 @@ mod tests {
         let truncated = binary();
         assert!(decode(&truncated[..truncated.len() - 7]).unwrap_err().contains("Binární save"));
         assert!(decode(b"hello").is_err());
+    }
+
+    #[test]
+    fn unifies_line_endings() {
+        assert_eq!(decode(b"SiiNunit\r\n{\r\n}\r\n").unwrap(), "SiiNunit\n{\n}\n");
     }
 
     #[test]

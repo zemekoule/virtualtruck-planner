@@ -14,6 +14,9 @@ x-dev: &dev
       source: ${ETS2_DIR:-${HOME}/Library/Application Support/Euro Truck Simulator 2}
       target: /ets2
     - type: bind
+      source: ${ATS_DIR:-${HOME}/Library/Application Support/American Truck Simulator}
+      target: /ats
+    - type: bind
       source: ${LINES_DIR:-../linky}
       target: /data
     # Same file the macOS app uses, so routes saved during development stay available.
@@ -23,6 +26,7 @@ x-dev: &dev
   environment:
     PLANNER_ROUTES: /routes/routes.json
     PLANNER_ETS2_DIR: /ets2
+    PLANNER_ATS_DIR: /ats
     PLANNER_DB: /data/eut2.jsonl
 
 services:

@@ -1,6 +1,6 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { useEffect, useState } from 'react'
+import { ReactNode, useEffect, useState } from 'react'
 import { call, OfferedLine, OpenedSave, QueuedItem, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
 import { clock, duration, nextDeparture, OFFER_DAYS, parseClock, weekday } from './format'
@@ -35,7 +35,7 @@ function savePaths(paths: Paths) {
   }
 }
 
-export default function App() {
+export default function App({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
   const [paths, setPaths] = useState<Paths | null>(loadPaths)
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
@@ -326,9 +326,9 @@ export default function App() {
   )
 
   return (
-    <div className="app">
+    <div className="app" hidden={hidden}>
       <header className="top">
-        <h1>Plánovač linek</h1>
+        {gameSwitch}
         <nav className="tabs">
           <button className={tab === 'planner' ? 'on' : ''} onClick={() => setTab('planner')}>
             Plánovač
