@@ -10,6 +10,8 @@ type Props = {
   name: string
   onName: (name: string) => void
   busy: boolean
+  /** The plan is still being brought up to date with the save. */
+  loading: boolean
   error: string
   written: WrittenJobs | null
   onWrite: () => void
@@ -18,7 +20,7 @@ type Props = {
 
 const jobCount = (n: number) => (n === 1 ? 'zakázku' : n < 5 ? `${n} zakázky` : `${n} zakázek`)
 
-export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, error, written, onWrite, onClose }: Props) {
+export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, loading, error, written, onWrite, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -50,7 +52,7 @@ export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, 
           </>
         ) : (
           <div className="actions">
-            <button disabled={busy || !jobs.length || !name} onClick={onWrite}>
+            <button disabled={busy || loading || !jobs.length || !name} onClick={onWrite}>
               {busy ? 'Zapisuji…' : `Zapsat ${jobCount(jobs.length)}`}
             </button>
             <button className="secondary" disabled={busy} onClick={onClose}>

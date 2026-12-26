@@ -76,6 +76,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [learned, setLearned] = useState<Learned | null>(null)
   const [saveName, setSaveName] = useState('')
   const [writeOpen, setWriteOpen] = useState(false)
+  const [writing, setWriting] = useState(false)
   const [written, setWritten] = useState<WrittenJobs | null>(null)
   const [error, setError] = useState('')
   // Several commands can run at once, a finished one must not unlock the dialog of a running write.
@@ -165,11 +166,21 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     })
   }, [savePath])
 
-  // The game rewrites its saves; the plan stays, but its deadlines and free places follow the new content.
-  const reopen = async (wanted = () => true) => {
-    const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
-    if (!wanted()) return
-    setOpened((now) => (now && now.gameTime !== save.gameTime ? save : now))
+  // The game rewrites its saves. The plan stays and everything around it follows the new content;
+  // it runs behind the player's back, so it neither locks the form nor touches the shown error.
+  const followSave = () => {
+    let current = true
+    call<OpenedFreightSave>('freight_open', { save: savePath })
+      .then((save) => {
+        if (!current || !opened || (save.savedAt === opened.savedAt && save.gameTime === opened.gameTime)) return
+        setOpened(save)
+        setDistancesRevision((r) => r + 1)
+      })
+      // An unreadable save is reported by the next thing the player does with it.
+      .catch(() => {})
+    return () => {
+      current = false
+    }
   }
 
   useEffect(() => {
@@ -177,14 +188,15 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     let cancel = () => {}
     const onFocus = () => {
       cancel()
-      cancel = fetchFor(reopen)
+      cancel = followSave()
     }
+    if (writeOpen) onFocus()
     window.addEventListener('focus', onFocus)
     return () => {
       cancel()
       window.removeEventListener('focus', onFocus)
     }
-  }, [opened, savePath])
+  }, [opened, savePath, writeOpen])
 
   // A city with a single company needs no second choice.
   const onlyIn = (places: Place[], city: string) => {
@@ -391,7 +403,12 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   const write = () =>
     run(async () => {
-      setWritten(await call<WrittenJobs>('freight_write', { save: savePath, jobs: queue.map((q) => q.job), name: saveName || defaultName }))
+      setWriting(true)
+      try {
+        setWritten(await call<WrittenJobs>('freight_write', { save: savePath, jobs: queue.map((q) => q.job), name: saveName || defaultName }))
+      } finally {
+        setWriting(false)
+      }
       setSaves(await call<SaveEntry[]>('list_saves', { ets2Dir: dir }))
     })
 
@@ -424,10 +441,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           disabled={!queue.length || editing !== null || busy}
           title={editing !== null ? 'Nejdřív dokonči úpravu zakázky.' : undefined}
           onClick={() => {
-            run(async () => {
-              await reopen()
-              setWriteOpen(true)
-            })
+            setError('')
+            setWriteOpen(true)
           }}
         >
           {queue.length ? `Zapsat do savu (${queue.length})…` : 'K zápisu (0)'}
@@ -688,13 +703,14 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           profile={save ? profileName(save) : ''}
           name={saveName || defaultName}
           onName={setSaveName}
-          busy={busy}
+          busy={writing}
+          loading={busy}
           error={error}
           written={written}
           onWrite={write}
           onClose={() => {
             // The answer of a running write would otherwise show up over the next jobs.
-            if (busy) return
+            if (writing) return
             setWriteOpen(false)
             if (written) {
               setQueue([])

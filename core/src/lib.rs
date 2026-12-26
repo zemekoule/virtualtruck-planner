@@ -266,7 +266,7 @@ impl Planner {
                 let a: SaveArgs = args(value)?;
                 let save = self.freight_save(&a.save)?;
                 let (_, known) = self.learn(&[(save.saved_at, save.offers())])?;
-                Ok(json!({ "gameTime": save.game_time, "distances": known }))
+                Ok(json!({ "gameTime": save.game_time, "savedAt": save.saved_at, "distances": known }))
             }
             "freight_sources" => {
                 let a: FreightArgs = args(value)?;
