@@ -76,6 +76,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [learned, setLearned] = useState<Learned | null>(null)
   const [saveName, setSaveName] = useState('')
   const [writeOpen, setWriteOpen] = useState(false)
+  const [checked, setChecked] = useState(false)
   const [writing, setWriting] = useState(false)
   const [written, setWritten] = useState<WrittenJobs | null>(null)
   const [error, setError] = useState('')
@@ -85,8 +86,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   const fail = (e: unknown) => setError(String(e))
 
-  async function run(task: () => Promise<void>, wanted = () => true) {
-    setError('')
+  /** Work the player did not ask for directly leaves the shown error alone. */
+  async function track(task: () => Promise<void>, wanted = () => true) {
     setPending((n) => n + 1)
     try {
       await task()
@@ -95,6 +96,11 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     } finally {
       setPending((n) => n - 1)
     }
+  }
+
+  const run = (task: () => Promise<void>) => {
+    setError('')
+    return track(task)
   }
 
   useEffect(() => {
@@ -135,7 +141,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   /** Loads what a choice needs; the answer is dropped when the choice has changed. */
   const fetchFor = (task: (wanted: () => boolean) => Promise<void>) => {
     let current = true
-    run(() => task(() => current), () => current)
+    track(() => task(() => current), () => current)
     return () => {
       current = false
     }
@@ -166,37 +172,38 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     })
   }, [savePath])
 
-  // The game rewrites its saves. The plan stays and everything around it follows the new content;
-  // it runs behind the player's back, so it neither locks the form nor touches the shown error.
-  const followSave = () => {
-    let current = true
-    call<OpenedFreightSave>('freight_open', { save: savePath })
-      .then((save) => {
-        if (!current || !opened || (save.savedAt === opened.savedAt && save.gameTime === opened.gameTime)) return
-        setOpened(save)
-        setDistancesRevision((r) => r + 1)
-      })
-      // An unreadable save is reported by the next thing the player does with it.
-      .catch(() => {})
-    return () => {
-      current = false
-    }
+  // The game rewrites its saves. The plan stays and everything around it follows the new content.
+  const followSave = async (wanted: () => boolean) => {
+    const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
+    if (!wanted() || !opened || (save.savedAt === opened.savedAt && save.gameTime === opened.gameTime)) return
+    setOpened(save)
+    setDistancesRevision((r) => r + 1)
   }
 
   useEffect(() => {
     if (!opened) return
-    let cancel = () => {}
+    let request = 0
     const onFocus = () => {
-      cancel()
-      cancel = followSave()
+      const mine = ++request
+      // An unreadable save is reported by the next thing the player does with it.
+      followSave(() => mine === request).catch(() => {})
     }
-    if (writeOpen) onFocus()
     window.addEventListener('focus', onFocus)
     return () => {
-      cancel()
+      request++
       window.removeEventListener('focus', onFocus)
     }
-  }, [opened, savePath, writeOpen])
+  }, [opened, savePath])
+
+  // What the player confirms has to be what gets written, so writing waits for a look at the save.
+  useEffect(() => {
+    setChecked(false)
+    if (!writeOpen) return
+    return fetchFor(async (wanted) => {
+      await followSave(wanted)
+      if (wanted()) setChecked(true)
+    })
+  }, [writeOpen])
 
   // A city with a single company needs no second choice.
   const onlyIn = (places: Place[], city: string) => {
@@ -223,12 +230,14 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }
 
   const chooseSource = (id: string) => {
+    setError('')
     switchSource(id)
     setCargo('')
     clearTarget()
   }
 
   const chooseTarget = (id: string) => {
+    setError('')
     setTarget(id)
     setTypedMiles(null)
   }
@@ -704,7 +713,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           name={saveName || defaultName}
           onName={setSaveName}
           busy={writing}
-          loading={busy}
+          loading={busy || !checked}
           error={error}
           written={written}
           onWrite={write}
