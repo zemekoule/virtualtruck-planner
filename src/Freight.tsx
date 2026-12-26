@@ -135,6 +135,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     setOpened(null)
     setSource('')
     reset('source')
+    choice.current++
     if (!savePath) return
     ask<OpenedFreightSave>('freight_open', {}, (save) =>
       setOpened({ ...save, sources: save.sources.sort((a, b) => placeName(a).localeCompare(placeName(b), 'cs')) }),

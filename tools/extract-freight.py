@@ -141,5 +141,5 @@ target.write_text(json.dumps({
     'countries': {t: c for t, c in sorted(countries.items()) if not t.startswith(EVENT_PREFIX)},
     'cargo': dict(sorted(cargo.items())),
     'trailers': trailers,
-}, ensure_ascii=False, separators=(',', ':')) + '\n')
+}, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
 print(f'{target}: {len(companies)} companies, {len(cargo)} cargo types, {len(trailers)} trailers')
