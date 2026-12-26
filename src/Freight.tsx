@@ -165,6 +165,27 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     })
   }, [savePath])
 
+  // The game rewrites its saves; the plan stays, but its deadlines and free places follow the new content.
+  const reopen = async (wanted = () => true) => {
+    const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
+    if (!wanted()) return
+    setOpened((now) => (now && now.gameTime !== save.gameTime ? save : now))
+  }
+
+  useEffect(() => {
+    if (!opened) return
+    let cancel = () => {}
+    const onFocus = () => {
+      cancel()
+      cancel = fetchFor(reopen)
+    }
+    window.addEventListener('focus', onFocus)
+    return () => {
+      cancel()
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [opened, savePath])
+
   // A city with a single company needs no second choice.
   const onlyIn = (places: Place[], city: string) => {
     const there = places.filter((p) => cityOf(p.id) === city && !p.hidden)
@@ -323,8 +344,9 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   // The next job starts where the last one ends, when the company there has something to ship.
   const continueFrom = (place: Place | undefined) => {
     const there = place ? sources.filter((p) => cityOf(p.id) === cityOf(place.id)) : []
-    setSourceCity(there.length ? cityOf(there[0].id) : '')
-    chooseSource(there.find((p) => p.id === place?.id && !isFull(p))?.id ?? '')
+    const next = there.find((p) => p.id === place?.id && !isFull(p) && !p.deadEnd)
+    setSourceCity(next || there.some((p) => !p.hidden) ? cityOf(there[0].id) : '')
+    chooseSource(next?.id ?? '')
   }
 
   // Drops the job in the form, planned ones stay.
@@ -402,8 +424,10 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           disabled={!queue.length || editing !== null || busy}
           title={editing !== null ? 'Nejdřív dokonči úpravu zakázky.' : undefined}
           onClick={() => {
-            setError('')
-            setWriteOpen(true)
+            run(async () => {
+              await reopen()
+              setWriteOpen(true)
+            })
           }}
         >
           {queue.length ? `Zapsat do savu (${queue.length})…` : 'K zápisu (0)'}
@@ -622,7 +646,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             ) : (
               <div className="empty muted">
                 {last
-                  ? `Naplánuj další zakázku, nebo ty hotové zapiš do savu. Město ${last.city} je v seznamu Odkud první.`
+                  ? `Naplánuj další zakázku, nebo ty hotové zapiš do savu.${sources.some((p) => follows(p) && !p.hidden) ? ` Město ${last.city} je v seznamu Odkud první.` : ''}`
                   : 'Vyber odkud, co a kam pojedeš. Nabízí se jen to, co ve hře může vzniknout.'}
               </div>
             )}

@@ -27,7 +27,7 @@ export type WriteItem =
 export type QueuedItem = WriteItem & { label: string; departureAt: number; arrivalAt: number }
 
 // ATS freight market. `id` of a company is `<company>.<city>`.
-export type Place = { id: string; company: string; depot: string | null; city: string; state: string; discovered: boolean; slots: number; loaded: boolean; unloaded: boolean; hidden: boolean }
+export type Place = { id: string; company: string; depot: string | null; city: string; state: string; discovered: boolean; slots: number; loaded: boolean; unloaded: boolean; hidden: boolean; deadEnd: boolean }
 export type OpenedFreightSave = { gameTime: number; distances: number }
 export type Cargo = { id: string; name: string; bodies: string[]; carried: boolean; hidden: boolean }
 export type Target = Place & { km: number | null; exact: boolean }

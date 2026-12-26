@@ -130,6 +130,7 @@ impl Roads {
 
 /// A company in a city; `id` is `<company>.<city>` as the save writes it.
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Place {
     pub id: String,
     pub company: String,
@@ -143,8 +144,10 @@ pub struct Place {
     /// Whether the player has already loaded or unloaded a delivered job there.
     pub loaded: bool,
     pub unloaded: bool,
-    /// Nothing is left there for the player who skips what is done.
+    /// Not to be offered: skipped as done, or a dead end.
     pub hidden: bool,
+    /// Whatever the player would choose from there is skipped.
+    pub dead_end: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -372,6 +375,7 @@ impl FreightSave {
             loaded: self.history.sources.contains(id),
             unloaded: self.history.targets.contains(id),
             hidden: false,
+            dead_end: false,
         })
     }
 
@@ -416,11 +420,11 @@ impl FreightSave {
                     let km = limited.then(|| distance_to(estimates.get_or_init(|| roads.from(id)), distances, id, target).0).flatten();
                     self.delivers(data, id, target, cargo, km)
                 };
-                place.hidden = self.skips_place(skip, id)
-                    || !goods
-                        .iter()
-                        .filter(|g| !self.skips_cargo(skip, g))
-                        .any(|g| takers.get(g.as_str()).into_iter().flatten().any(|t| leads(g, t)));
+                place.dead_end = !goods
+                    .iter()
+                    .filter(|g| !self.skips_cargo(skip, g))
+                    .any(|g| takers.get(g.as_str()).into_iter().flatten().any(|t| leads(g, t)));
+                place.hidden = place.dead_end || self.skips_place(skip, id);
                 Some(place)
             })
             .collect()
@@ -572,7 +576,8 @@ impl FreightSave {
             return Err("Naléhavost musí být 0–2.".into());
         }
         let distance = self.job_distance(roads, distances, job)?;
-        if goods.max_distance > 0 && distance.km > goods.max_distance {
+        let known = distances.get(&job.source, &job.target).map_or(0, |d| d.km);
+        if goods.max_distance > 0 && distance.km.max(known) > goods.max_distance {
             return Err(format!("Tenhle náklad hra vozí nejvýš {} km.", goods.max_distance));
         }
         let slot = self.companies[&job.source]
@@ -817,6 +822,8 @@ mod tests {
         let light = FreightSave::parse((save_text() + &done).replace("heavy/", ""), INFO).unwrap();
         let hidden = |skip| sources(&data, &light, skip).iter().map(|p| p.hidden).collect::<Vec<_>>();
         assert_eq!((hidden(Skip::default()), hidden(carried), hidden(visited)), (vec![false, false], vec![true, true], vec![true, false]));
+        let dead_ends = |skip| sources(&data, &light, skip).iter().map(|p| p.dead_end).collect::<Vec<_>>();
+        assert_eq!((dead_ends(carried), dead_ends(visited)), (vec![true, true], vec![false, false]));
         assert!(light.targets(&data, &roads, &none, "mine.alpha", None, carried).iter().all(|t| t.place.hidden));
         // A choice the player has made counts even when it is done.
         assert_eq!(targets(Some("ore"), carried), ["mill.alpha", "mill.beta", "mill.gamma"]);
@@ -993,6 +1000,16 @@ mod tests {
         for (name, job) in cases {
             assert!(write(&save, &data, &Distances::default(), &[job.clone()]).is_err(), "{name}");
         }
+    }
+
+    #[test]
+    fn typed_distance_does_not_bring_cargo_within_its_limit() {
+        let (data, save) = sample();
+        let sheep = NewJob { target: "mill.beta".into(), cargo: "sheep".into(), variant: "pens".into(), definition: "pens".into(), km: Some(500), ..job() };
+        assert!(write(&save, &data, &Distances::default(), &[sheep.clone()]).is_ok());
+        let mut distances = Distances::default();
+        distances.learn(save.offers(), save.saved_at);
+        assert!(write(&save, &data, &distances, &[sheep]).is_err());
     }
 
     #[test]
