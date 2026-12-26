@@ -1,22 +1,24 @@
 import { useEffect } from 'react'
-import { Place, WrittenJob } from './api'
-import { companyName, miles } from './format'
+import { QueuedJob, WrittenJobs } from './api'
+import JobList from './JobList'
 
 type Props = {
-  from: Place
-  to: Place
-  cargo: string
+  jobs: QueuedJob[]
+  gameTime: number
+  onRemove: (index: number) => void
   profile: string
   name: string
   onName: (name: string) => void
   busy: boolean
   error: string
-  written: WrittenJob | null
+  written: WrittenJobs | null
   onWrite: () => void
   onClose: () => void
 }
 
-export default function FreightWriteDialog({ from, to, cargo, profile, name, onName, busy, error, written, onWrite, onClose }: Props) {
+const jobCount = (n: number) => (n === 1 ? 'zakázku' : n < 5 ? `${n} zakázky` : `${n} zakázek`)
+
+export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, error, written, onWrite, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -27,31 +29,20 @@ export default function FreightWriteDialog({ from, to, cargo, profile, name, onN
     <div className="overlay" onClick={onClose}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label="Zapsat do savu" onClick={(e) => e.stopPropagation()}>
         <h2>Zapsat do savu</h2>
-        <ul className="stops">
-          <li>
-            <span className="dot" />
-            {from.city} <span className="muted small">{companyName(from)}</span>
-          </li>
-          <li>
-            <span className="dot" />
-            {to.city} <span className="muted small">{companyName(to)}</span>
-          </li>
-        </ul>
-        <p>{cargo}</p>
+        <JobList jobs={jobs} gameTime={gameTime} written={written ?? undefined} onRemove={written || busy ? undefined : onRemove} />
         <p className="muted small">Profil: {profile}</p>
         <label>
           Název savu
           <input value={name} disabled={busy || !!written} onChange={(e) => onName(e.target.value)} />
         </label>
         <p className="muted small">
-          Hra musí být zavřená. Původní save zůstane beze změny, zakázka se zapíše do nového očíslovaného savu.
+          Hra musí být zavřená. Původní save zůstane beze změny, vše se zapíše do jednoho nového očíslovaného savu.
         </p>
         {error && <p className="error">{error}</p>}
         {written ? (
           <>
             <p className="ok">
-              Zapsáno do save/{written.folder}, vzdálenost {miles(written.km)} mil. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázku najdeš na trhu nákladů u firmy {companyName(from)} ve
-              městě {from.city}.
+              Zapsáno do save/{written.folder}. Ve hře ho vyber v „Načíst hru“ („Pokračovat“ načte autosave). Zakázky najdeš na trhu nákladů u výchozích firem.
             </p>
             <div className="actions">
               <button onClick={onClose}>Zavřít</button>
@@ -59,8 +50,8 @@ export default function FreightWriteDialog({ from, to, cargo, profile, name, onN
           </>
         ) : (
           <div className="actions">
-            <button disabled={busy || !name} onClick={onWrite}>
-              {busy ? 'Zapisuji…' : 'Zapsat zakázku'}
+            <button disabled={busy || !jobs.length || !name} onClick={onWrite}>
+              {busy ? 'Zapisuji…' : `Zapsat ${jobCount(jobs.length)}`}
             </button>
             <button className="secondary" disabled={busy} onClick={onClose}>
               Zavřít

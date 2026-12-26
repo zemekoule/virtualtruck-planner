@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
-export type Option = { value: string; label: string; hint?: string }
+export type Option = { value: string; label: string; hint?: string; icons?: ReactNode }
 
 const fold = (text: string) =>
   text
@@ -15,11 +15,13 @@ export default function Select({
   value,
   options,
   onChange,
+  onClear,
   placeholder = 'Vyber…',
 }: {
   value: string
   options: Option[]
   onChange: (value: string) => void
+  onClear?: () => void
   placeholder?: string
 }) {
   const [open, setOpen] = useState(false)
@@ -86,13 +88,18 @@ export default function Select({
       <button type="button" className="select-button" onClick={toggle}>
         {selected ? (
           <span>
-            {selected.label} {selected.hint && <span className="muted">{selected.hint}</span>}
+            {selected.label} {selected.icons} {selected.hint && <span className="muted">{selected.hint}</span>}
           </span>
         ) : (
           <span className="muted">{placeholder}</span>
         )}
         <span className="chevron">▾</span>
       </button>
+      {onClear && value && (
+        <button type="button" className="select-clear" title="Zrušit výběr" onClick={onClear} onKeyDown={(e) => e.stopPropagation()}>
+          ✕
+        </button>
+      )}
       {open && (
         // In a <label>, a click inside would otherwise be forwarded to the button and reopen the list.
         <div className="select-pop" onClick={(e) => e.preventDefault()}>
@@ -119,7 +126,7 @@ export default function Select({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(o)}
               >
-                {o.label} {o.hint && <span className="muted small">{o.hint}</span>}
+                {o.label} {o.icons} {o.hint && <span className="muted small">{o.hint}</span>}
               </li>
             ))}
             {shown.length === 0 && <li className="muted small none">Nic nenalezeno</li>}

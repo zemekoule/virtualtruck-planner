@@ -36,5 +36,11 @@ Tahač 10 t se 2 nápravami je odhadnutý z nabídek, ne z definic. Sedí u 99,8
 ## Vzdálenost
 
 - V definicích není. Stejná dvojice firem ji má v nabídkách skoro vždy stejnou, mezi stejnými městy se podle firem liší i o desítky km.
-- Planner ji sbírá ze savů do `ats-distances.json` vedle uložených tras. Nabídky, které sám zapsal s odhadem, přeskakuje.
+- Planner ji sbírá ze savů do `ats-distances.json` vedle uložených tras. Nabídky, které sám zapsal s odhadem nebo s ručně upravenou vzdáleností, přeskakuje.
 - Neznámou odhadne nejkratší cestou po silnicích mapy (měřítko 1 : 20, ve městech 1 : 3). Proti nabídkám hry je medián chyby 3 %, u desetiny přes 9 %, na krátkých cestách i víc.
+
+## Čas
+
+Nabídky hry v savech platily nejvýš asi 30 hodin. Zakázka s platností 3 dny ve hře fungovala, delší planner zapisuje u dalších zakázek v plánu a ve hře ověřená není.
+
+Základní pásmo ATS je MDT (`default_time_zone: -360` v `def/economy_data.sii`), státy mají vlastní. Planner ukazuje čas savu v MDT a den v týdnu počítá stejně jako v ETS2 (den 0 je pondělí). Ve hře to v ATS ověřené není.

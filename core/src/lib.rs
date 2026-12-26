@@ -107,18 +107,26 @@ struct DbArgs {
 #[derive(Deserialize)]
 struct FreightArgs {
     save: PathBuf,
+    #[serde(default)]
     source: String,
     #[serde(default)]
     cargo: String,
     #[serde(default)]
     target: String,
+    #[serde(flatten)]
+    skip: freight::Skip,
 }
 
 #[derive(Deserialize)]
 struct FreightWriteArgs {
     save: PathBuf,
-    job: freight::NewJob,
+    jobs: Vec<freight::NewJob>,
     name: String,
+}
+
+/// An empty id is a choice the player has not made yet.
+fn chosen(id: &str) -> Option<&str> {
+    Some(id).filter(|id| !id.is_empty())
 }
 
 fn distances_path() -> Result<PathBuf, String> {
@@ -258,17 +266,22 @@ impl Planner {
                 let a: SaveArgs = args(value)?;
                 let save = self.freight_save(&a.save)?;
                 let (_, known) = self.learn(&[(save.saved_at, save.offers())])?;
-                Ok(json!({ "sources": save.sources(freight::data()), "distances": known }))
+                Ok(json!({ "gameTime": save.game_time, "distances": known }))
+            }
+            "freight_sources" => {
+                let a: FreightArgs = args(value)?;
+                let distances = Distances::load(&distances_path()?)?;
+                Ok(json!(self.freight_save(&a.save)?.sources(freight::data(), freight::roads(), &distances, a.skip)))
             }
             "freight_cargo" => {
                 let a: FreightArgs = args(value)?;
                 let distances = Distances::load(&distances_path()?)?;
-                Ok(json!(self.freight_save(&a.save)?.cargo_from(freight::data(), freight::roads(), &distances, &a.source)))
+                Ok(json!(self.freight_save(&a.save)?.cargo_from(freight::data(), freight::roads(), &distances, &a.source, chosen(&a.target), a.skip)))
             }
             "freight_targets" => {
                 let a: FreightArgs = args(value)?;
                 let distances = Distances::load(&distances_path()?)?;
-                Ok(json!(self.freight_save(&a.save)?.targets(freight::data(), freight::roads(), &distances, &a.source, &a.cargo)))
+                Ok(json!(self.freight_save(&a.save)?.targets(freight::data(), freight::roads(), &distances, &a.source, chosen(&a.cargo), a.skip)))
             }
             "freight_trailers" => {
                 let a: FreightArgs = args(value)?;
@@ -338,14 +351,16 @@ impl Planner {
         let mut distances = Distances::load(&path)?;
         // The game may have rewritten the save since it was opened.
         distances.learn(save.offers(), save.saved_at);
-        let written = save.with_job(freight::data(), &distances, &a.job)?;
-        // Noted before the save exists, otherwise a failure here would leave an estimate that looks like the game's distance.
-        if distances.get(&a.job.source, &a.job.target).is_none() {
-            distances.mark_estimated(&a.job.source, &a.job.target, written.km, written.expires);
-            distances.store(&path)?;
+        let written = save.with_jobs(freight::data(), freight::roads(), &distances, &a.jobs)?;
+        // Noted before the save exists, otherwise a failure here would leave distances that look like the game's own.
+        for (job, w) in a.jobs.iter().zip(&written.jobs) {
+            if distances.get(&job.source, &job.target).is_none_or(|known| known.km != w.km) {
+                distances.mark_estimated(&job.source, &job.target, w.km, w.expires);
+            }
         }
+        distances.store(&path)?;
         let folder = save::write_new(&a.save, &written.text, &a.name)?;
-        Ok(json!({ "folder": folder.file_name().map(|n| n.to_string_lossy().into_owned()), "km": written.km }))
+        Ok(json!({ "folder": folder.file_name().map(|n| n.to_string_lossy().into_owned()), "jobs": written.jobs }))
     }
 
     fn new_offer(&self, save: &save::Save, db: &Path, item: &Item) -> Result<save::NewOffer, String> {

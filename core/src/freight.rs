@@ -14,6 +14,9 @@ const TRUCK_AXLES: usize = 2;
 /// Trailers made for a single cargo always carry this many units.
 const WHOLE_LOAD: u32 = 100;
 const MAX_DISTANCE_KM: u32 = 10_000;
+/// A day with sleep, about 500 miles: a job waits that much longer for every such part of the jobs before it.
+const KM_PER_DAY: u32 = 800;
+const DAY_MINUTES: u64 = 24 * 60;
 
 #[derive(Deserialize)]
 pub struct Data {
@@ -135,6 +138,13 @@ pub struct Place {
     pub city: String,
     pub state: String,
     pub discovered: bool,
+    /// How many jobs can be written there at once.
+    pub slots: usize,
+    /// Whether the player has already loaded or unloaded a delivered job there.
+    pub loaded: bool,
+    pub unloaded: bool,
+    /// Nothing is left there for the player who skips what is done.
+    pub hidden: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -142,6 +152,16 @@ pub struct CargoOption {
     pub id: String,
     pub name: String,
     pub bodies: Vec<String>,
+    pub carried: bool,
+    pub hidden: bool,
+}
+
+/// What the player has already done and does not want to be offered.
+#[derive(Deserialize, Clone, Copy, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Skip {
+    pub skip_visited: bool,
+    pub skip_carried: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -175,7 +195,7 @@ pub struct NewJob {
     pub definition: String,
     /// 0 standard, 1 important, 2 urgent.
     pub urgency: u8,
-    /// Used only when the distance is not known from an offer of the game.
+    /// The player's own distance; without it the game's one is used, or an estimate from the map.
     pub km: Option<u32>,
 }
 
@@ -209,6 +229,43 @@ pub struct FreightSave {
     offers: Vec<Offer>,
     /// Trucks of quick jobs in the save, by whether they are heavy.
     trucks: HashMap<bool, String>,
+    history: History,
+}
+
+/// Companies and cargo of the delivered jobs.
+#[derive(Default)]
+struct History {
+    sources: HashSet<String>,
+    targets: HashSet<String>,
+    cargo: HashSet<String>,
+}
+
+impl History {
+    fn parse(text: &str) -> Self {
+        let mut history = History::default();
+        for entry in re(r"(?ms)^delivery_log_entry : \S+ \{\n(.*?)^\}").captures_iter(text) {
+            let params = fields(entry.get(1).unwrap().as_str());
+            let param = |i: usize| params.get(format!("params[{i}]").as_str()).map_or("", |v| v.trim_matches('"'));
+            // A free roam entry has no cargo.
+            let (Some(source), Some(target), Some(cargo)) =
+                (param(1).strip_prefix("company.volatile."), param(2).strip_prefix("company.volatile."), param(3).strip_prefix("cargo."))
+            else {
+                continue;
+            };
+            history.sources.insert(source.to_string());
+            history.targets.insert(target.to_string());
+            history.cargo.insert(cargo.to_string());
+        }
+        history
+    }
+}
+
+/// The distance between the companies and whether it comes from the game; without a road there is none.
+fn distance_to(estimates: &HashMap<&str, u32>, distances: &Distances, source: &str, target: &str) -> (Option<u32>, bool) {
+    match distances.get(source, target) {
+        Some(known) => (Some(known.km), true),
+        None => (estimates.get(target).copied(), false),
+    }
 }
 
 fn re(pattern: &str) -> Regex {
@@ -282,7 +339,7 @@ impl FreightSave {
             }
             companies.insert(id.to_string(), SavedCompany { discovered: body.contains(" discovered: true\n"), slots });
         }
-        Ok(FreightSave { game_time, saved_at, dlcs, companies, offers, trucks, text })
+        Ok(FreightSave { game_time, saved_at, dlcs, companies, offers, trucks, history: History::parse(&text), text })
     }
 
     pub fn offers(&self) -> &[Offer] {
@@ -311,6 +368,10 @@ impl FreightSave {
             city: data.cities[city].name.clone(),
             state: data.countries.get(country)?.name.clone(),
             discovered: self.companies[id].discovered,
+            slots: self.companies[id].slots.len(),
+            loaded: self.history.sources.contains(id),
+            unloaded: self.history.targets.contains(id),
+            hidden: false,
         })
     }
 
@@ -327,61 +388,96 @@ impl FreightSave {
         self.cargo(data, cargo).is_some_and(|c| self.trucks.contains_key(&c.overweight))
     }
 
-    /// Companies a job can start from.
-    pub fn sources(&self, data: &Data) -> Vec<Place> {
+    fn skips_place(&self, skip: Skip, id: &str) -> bool {
+        skip.skip_visited && (self.history.sources.contains(id) || self.history.targets.contains(id))
+    }
+
+    fn skips_cargo(&self, skip: Skip, cargo: &str) -> bool {
+        skip.skip_carried && self.history.cargo.contains(cargo)
+    }
+
+    /// Companies a job can start from; hidden are those where nothing is left after skipping.
+    pub fn sources(&self, data: &Data, roads: &Roads, distances: &Distances, skip: Skip) -> Vec<Place> {
+        let mut takers: HashMap<&str, Vec<&str>> = HashMap::new();
+        for id in self.companies.keys().filter(|id| !self.skips_place(skip, id)) {
+            for cargo in self.company(data, id).map(|(c, _)| &c.takes).into_iter().flatten() {
+                takers.entry(cargo).or_default().push(id);
+            }
+        }
         let with_slot = self.companies.iter().filter(|(_, c)| !c.slots.is_empty());
         with_slot
-            .filter(|(id, _)| self.company(data, id).is_some_and(|(c, _)| c.ships.iter().any(|g| self.writable(data, g))))
-            .filter_map(|(id, _)| self.place(data, id))
+            .filter_map(|(id, _)| {
+                let goods: Vec<&String> = self.company(data, id)?.0.ships.iter().filter(|g| self.writable(data, g)).collect();
+                let mut place = (!goods.is_empty()).then(|| self.place(data, id))??;
+                // The way is needed only for the few cargoes with a distance limit.
+                let estimates = OnceLock::new();
+                let leads = |cargo: &str, target: &str| {
+                    let limited = data.cargo.get(cargo).is_some_and(|c| c.max_distance > 0);
+                    let km = limited.then(|| distance_to(estimates.get_or_init(|| roads.from(id)), distances, id, target).0).flatten();
+                    self.delivers(data, id, target, cargo, km)
+                };
+                place.hidden = self.skips_place(skip, id)
+                    || !goods
+                        .iter()
+                        .filter(|g| !self.skips_cargo(skip, g))
+                        .any(|g| takers.get(g.as_str()).into_iter().flatten().any(|t| leads(g, t)));
+                Some(place)
+            })
             .collect()
     }
 
-    /// Companies that take the cargo and that a trailer can bring it to.
-    fn takers<'a>(&'a self, data: &'a Data, source: &'a str, cargo: &'a str) -> impl Iterator<Item = &'a str> + 'a {
-        self.companies.keys().map(String::as_str).filter(move |id| {
-            *id != source
-                && self.company(data, id).is_some_and(|(c, _)| c.takes.iter().any(|g| g == cargo))
-                && !self.loads(data, source, id, cargo).is_empty()
-        })
+    /// Whether the game has a job with the cargo between the companies, `km` apart when that is known.
+    fn delivers(&self, data: &Data, source: &str, target: &str, cargo: &str, km: Option<u32>) -> bool {
+        let limit = data.cargo.get(cargo).map_or(0, |c| c.max_distance);
+        target != source
+            && (limit == 0 || km.is_none_or(|km| km <= limit))
+            && self.company(data, target).is_some_and(|(c, _)| c.takes.iter().any(|g| g == cargo))
+            && !self.loads(data, source, target, cargo).is_empty()
     }
 
-    pub fn cargo_from(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str) -> Vec<CargoOption> {
+    /// Cargo the company ships, with `target` only what can go there.
+    pub fn cargo_from(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str, target: Option<&str>, skip: Skip) -> Vec<CargoOption> {
         let Some((company, _)) = self.company(data, source) else { return Vec::new() };
         let estimates = roads.from(source);
+        let targets: Vec<(&str, Option<u32>)> = match target {
+            Some(id) => vec![(id, distance_to(&estimates, distances, source, id).0)],
+            None => self.companies.keys().map(|id| (id.as_str(), distance_to(&estimates, distances, source, id).0)).collect(),
+        };
         company
             .ships
             .iter()
             .filter(|id| self.writable(data, id))
-            .filter(|id| self.reachable(data, &estimates, distances, source, id).next().is_some())
-            .map(|id| CargoOption { id: id.clone(), name: data.cargo[id].name.clone(), bodies: data.cargo[id].bodies.clone() })
+            .filter_map(|id| {
+                let mut taken = targets.iter().filter(|(t, km)| self.delivers(data, source, t, id, *km)).peekable();
+                taken.peek()?;
+                let left = target.is_some() || taken.any(|(t, _)| !self.skips_place(skip, t));
+                Some(CargoOption {
+                    id: id.clone(),
+                    name: data.cargo[id].name.clone(),
+                    bodies: data.cargo[id].bodies.clone(),
+                    carried: self.history.cargo.contains(id),
+                    hidden: self.skips_cargo(skip, id) || !left,
+                })
+            })
             .collect()
     }
 
-    pub fn targets(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str, cargo: &str) -> Vec<Target> {
-        if self.shipped(data, source, cargo).is_none() {
-            return Vec::new();
-        }
+    /// Companies the cargo can go to, without `cargo` those that take anything the source ships.
+    pub fn targets(&self, data: &Data, roads: &Roads, distances: &Distances, source: &str, cargo: Option<&str>, skip: Skip) -> Vec<Target> {
+        let Some((company, _)) = self.company(data, source) else { return Vec::new() };
+        let goods: Vec<&String> = company.ships.iter().filter(|g| cargo.is_none_or(|c| c == *g) && self.writable(data, g)).collect();
         let estimates = roads.from(source);
-        self.reachable(data, &estimates, distances, source, cargo)
-            .filter_map(|(id, km, exact)| Some(Target { place: self.place(data, id)?, km, exact }))
+        self.companies
+            .keys()
+            .filter_map(|id| {
+                let (km, exact) = distance_to(&estimates, distances, source, id);
+                let mut taken = goods.iter().filter(|g| self.delivers(data, source, id, g, km)).peekable();
+                taken.peek()?;
+                let mut place = self.place(data, id)?;
+                place.hidden = self.skips_place(skip, id) || !(cargo.is_some() || taken.any(|g| !self.skips_cargo(skip, g)));
+                Some(Target { place, km, exact })
+            })
             .collect()
-    }
-
-    /// Takers no farther than the cargo may travel, with the distance and whether it comes from the game.
-    fn reachable<'a>(
-        &'a self,
-        data: &'a Data,
-        estimates: &'a HashMap<&str, u32>,
-        distances: &'a Distances,
-        source: &'a str,
-        cargo: &'a str,
-    ) -> impl Iterator<Item = (&'a str, Option<u32>, bool)> + 'a {
-        let limit = data.cargo.get(cargo).map_or(0, |c| c.max_distance);
-        self.takers(data, source, cargo).filter_map(move |id| {
-            let known = distances.get(source, id).map(|d| d.km);
-            let km = known.or_else(|| estimates.get(id).copied());
-            (limit == 0 || km.is_none_or(|km| km <= limit)).then_some((id, km, known.is_some()))
-        })
     }
 
     fn shipped<'a>(&self, data: &'a Data, source: &str, cargo: &str) -> Option<&'a Cargo> {
@@ -418,19 +514,53 @@ impl FreightSave {
             .collect()
     }
 
-    /// The distance a job gets: known from an offer of the game, otherwise the player's.
-    fn job_distance(&self, distances: &Distances, job: &NewJob) -> Result<Distance, String> {
-        if let Some(known) = distances.get(&job.source, &job.target) {
-            return Ok(known);
+    /// The distance a job gets; the player's one keeps the ferry the game has on the way.
+    fn job_distance(&self, roads: &Roads, distances: &Distances, job: &NewJob) -> Result<Distance, String> {
+        let known = distances.get(&job.source, &job.target);
+        let km = match (job.km, known) {
+            (Some(km), _) => km,
+            (None, Some(known)) => known.km,
+            (None, None) => *roads.from(&job.source).get(job.target.as_str()).ok_or("Vzdálenost neznáme, zadej ji ručně.")?,
+        };
+        if !(1..=MAX_DISTANCE_KM).contains(&km) {
+            return Err(format!("Vzdálenost musí být 1–{MAX_DISTANCE_KM} km."));
         }
-        let km = job.km.filter(|km| (1..=MAX_DISTANCE_KM).contains(km)).ok_or(format!("Vzdálenost musí být 1–{MAX_DISTANCE_KM} km."))?;
-        Ok(Distance { km, ferry_time: 0, ferry_price: 0 })
+        let (ferry_time, ferry_price) = known.map_or((0, 0), |k| (k.ferry_time, k.ferry_price));
+        Ok(Distance { km, ferry_time, ferry_price })
     }
 
-    /// The save with the job in an empty slot of the source company, or in place of its offer that expires first.
-    pub fn with_job(&self, data: &Data, distances: &Distances, job: &NewJob) -> Result<Written, String> {
+    /// The save with the jobs in the order they are to be driven, each in an empty slot of its source company or in place of its offer that expires first.
+    pub fn with_jobs(&self, data: &Data, roads: &Roads, distances: &Distances, jobs: &[NewJob]) -> Result<Written, String> {
+        if jobs.is_empty() {
+            return Err("Není co zapsat.".into());
+        }
+        let mut expires = self.game_time + HOLD_MINUTES;
+        let mut text = self.text.clone();
+        let mut used = HashSet::new();
+        let mut written = Vec::new();
+        for (i, job) in jobs.iter().enumerate() {
+            let km = self
+                .put_job(&mut text, &mut used, data, roads, distances, job, expires)
+                .map_err(|e| if jobs.len() > 1 { format!("{}. zakázka: {e}", i + 1) } else { e })?;
+            written.push(WrittenJob { km, expires });
+            expires += u64::from(km.div_ceil(KM_PER_DAY)) * DAY_MINUTES;
+        }
+        Ok(Written { text: sort_event_queue(&text)?, jobs: written })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn put_job<'a>(
+        &'a self,
+        text: &mut String,
+        used: &mut HashSet<&'a str>,
+        data: &Data,
+        roads: &Roads,
+        distances: &Distances,
+        job: &NewJob,
+        expires: u64,
+    ) -> Result<u32, String> {
         let goods = self.shipped(data, &job.source, &job.cargo).ok_or("Tahle firma vybraný náklad neodesílá.")?;
-        if !self.takers(data, &job.source, &job.cargo).any(|id| id == job.target) {
+        if !self.delivers(data, &job.source, &job.target, &job.cargo, None) {
             return Err("Cílová firma vybraný náklad nepřijímá.".into());
         }
         let load = self
@@ -441,18 +571,17 @@ impl FreightSave {
         if job.urgency > 2 {
             return Err("Naléhavost musí být 0–2.".into());
         }
-        let distance = self.job_distance(distances, job)?;
+        let distance = self.job_distance(roads, distances, job)?;
         if goods.max_distance > 0 && distance.km > goods.max_distance {
             return Err(format!("Tenhle náklad hra vozí nejvýš {} km.", goods.max_distance));
         }
         let slot = self.companies[&job.source]
             .slots
             .iter()
+            .filter(|s| !used.contains(s.name.as_str()))
             .min_by_key(|s| (s.cargo.is_some(), s.expires))
-            .ok_or("Výchozí firma nemá v savu místo pro nabídku.")?;
-        let expires = self.game_time + HOLD_MINUTES;
-
-        let body = job_body(&slot.name).captures(&self.text).and_then(|c| c.get(1)).ok_or("Nabídka v savu chybí.")?;
+            .ok_or("Výchozí firma už nemá v savu místo pro další zakázku.")?;
+        used.insert(&slot.name);
         let truck = self.trucks.get(&goods.overweight).ok_or("V savu není tahač, který hra k takovému nákladu dává. Zkus novější save.")?;
         let new_body = format!(
             " target: \"{}\"\n expiration_time: {expires}\n urgency: {}\n shortest_distance_km: {}\n ferry_time: {}\n ferry_price: {}\n \
@@ -460,15 +589,21 @@ impl FreightSave {
              units_count: {}\n fill_ratio: 1\n trailer_place: 0\n",
             job.target, job.urgency, distance.km, distance.ferry_time, distance.ferry_price, job.cargo, load.variant, load.definition, load.units
         );
-        let mut text = format!("{}{new_body}{}", &self.text[..body.start()], &self.text[body.end()..]);
-        let event = event_time(&job.source, slot.index).captures(&text).and_then(|c| c.get(1)).map(|m| m.range());
+        let body = job_body(&slot.name).captures(text).and_then(|c| c.get(1)).map(|m| m.range()).ok_or("Nabídka v savu chybí.")?;
+        text.replace_range(body, &new_body);
+        let event = event_time(&job.source, slot.index).captures(text).and_then(|c| c.get(1)).map(|m| m.range());
         text.replace_range(event.ok_or("Nabídce v savu chybí událost.")?, &expires.to_string());
-        Ok(Written { text: sort_event_queue(&text)?, km: distance.km, expires })
+        Ok(distance.km)
     }
 }
 
 pub struct Written {
     pub text: String,
+    pub jobs: Vec<WrittenJob>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct WrittenJob {
     pub km: u32,
     pub expires: u64,
 }
@@ -546,6 +681,15 @@ mod tests {
         )
     }
 
+    fn delivery(source: &str, target: &str, cargo: &str) -> String {
+        let company = |id: &str| if id.is_empty() { String::new() } else { format!("company.volatile.{id}") };
+        format!(
+            "delivery_log_entry : _d {{\n params: 24\n params[1]: \"{}\"\n params[2]: \"{}\"\n params[3]: \"{cargo}\"\n}}\n\n",
+            company(source),
+            company(target)
+        )
+    }
+
     fn event(name: &str, company: &str, index: usize, time: u64) -> String {
         format!("economy_event : {name} {{\n time: {time}\n unit_link: company.volatile.{company}\n param: {index}\n}}\n\n")
     }
@@ -566,6 +710,8 @@ mod tests {
         text += &event("e2", "mine.alpha", 0, 1200);
         text += &event("e3", "mine.alpha", 1, 1300);
         text += &event("e4", "mine.beta", 0, 1900);
+        text += &delivery("mine.alpha", "mill.beta", "cargo.ore");
+        text += &delivery("", "", "");
         text + "economy_event_queue : _q {\n data: 4\n data[0]: e1\n data[1]: e2\n data[2]: e3\n data[3]: e4\n}\n\n}\n"
     }
 
@@ -587,6 +733,14 @@ mod tests {
         }
     }
 
+    fn write(save: &FreightSave, data: &Data, distances: &Distances, jobs: &[NewJob]) -> Result<Written, String> {
+        save.with_jobs(data, &serde_json::from_str(ROADS).unwrap(), distances, jobs)
+    }
+
+    fn sources(data: &Data, save: &FreightSave, skip: Skip) -> Vec<Place> {
+        save.sources(data, &serde_json::from_str(ROADS).unwrap(), &Distances::default(), skip)
+    }
+
     fn block(text: &str, name: &str) -> String {
         job_body(name).captures(text).unwrap()[1].to_string()
     }
@@ -600,11 +754,11 @@ mod tests {
         let (data, save) = sample();
         assert_eq!((save.game_time, save.saved_at), (1000, 1_700_000_000));
         let (roads, none): (Roads, _) = (serde_json::from_str(ROADS).unwrap(), Distances::default());
-        assert_eq!(save.sources(&data).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mine.alpha", "mine.beta"]);
+        assert_eq!(sources(&data, &save, Skip::default()).iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["mine.alpha", "mine.beta"]);
         // The tractor needs a DLC the save does not list.
-        assert_eq!(ids(&save.cargo_from(&data, &roads, &none, "mine.alpha")), ["ore", "crane", "sheep"]);
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &none, "mine.alpha", None, Skip::default())), ["ore", "crane", "sheep"]);
         let owner = FreightSave::parse(save_text(), &INFO.replace("dlc|ats_nevada", "rdlc|ats_farm")).unwrap();
-        assert_eq!(ids(&owner.cargo_from(&data, &roads, &none, "mine.alpha")), ["ore", "crane", "tractor", "sheep"]);
+        assert_eq!(ids(&owner.cargo_from(&data, &roads, &none, "mine.alpha", None, Skip::default())), ["ore", "crane", "tractor", "sheep"]);
     }
 
     #[test]
@@ -614,7 +768,7 @@ mod tests {
         let mut distances = Distances::default();
         distances.learn(save.offers(), save.saved_at);
         let targets = |cargo| -> Vec<(String, Option<u32>, bool)> {
-            save.targets(&data, &roads, &distances, "mine.alpha", cargo).into_iter().map(|t| (t.place.id, t.km, t.exact)).collect()
+            save.targets(&data, &roads, &distances, "mine.alpha", Some(cargo), Skip::default()).into_iter().map(|t| (t.place.id, t.km, t.exact)).collect()
         };
         assert_eq!(
             targets("ore"),
@@ -626,11 +780,66 @@ mod tests {
     }
 
     #[test]
+    fn finds_cargo_for_a_target_chosen_first() {
+        let (data, save) = sample();
+        let roads: Roads = serde_json::from_str(ROADS).unwrap();
+        let mut distances = Distances::default();
+        distances.learn(save.offers(), save.saved_at);
+        let targets = save.targets(&data, &roads, &distances, "mine.alpha", None, Skip::default());
+        assert_eq!(targets.iter().map(|t| t.place.id.as_str()).collect::<Vec<_>>(), ["mill.alpha", "mill.beta", "mill.gamma"]);
+        let to = |target| save.cargo_from(&data, &roads, &distances, "mine.alpha", Some(target), Skip::default());
+        assert_eq!(ids(&to("mill.alpha")), ["ore", "crane", "sheep"]);
+        // 640 km is too far for the sheep.
+        assert_eq!(ids(&to("mill.beta")), ["ore", "crane"]);
+        assert!(to("shop.beta").is_empty() && to("mine.alpha").is_empty() && to("old.alpha").is_empty());
+    }
+
+    #[test]
+    fn hides_what_leads_only_to_things_already_done() {
+        let data: Data = serde_json::from_str(DATA).unwrap();
+        let roads: Roads = serde_json::from_str(ROADS).unwrap();
+        // Done: mine.alpha, mill.beta, mill.gamma and the ore with the sheep.
+        let done = delivery("mine.alpha", "mill.gamma", "cargo.sheep");
+        let save = FreightSave::parse(save_text() + &done, INFO).unwrap();
+        let none = Distances::default();
+        let (visited, carried) = (Skip { skip_visited: true, ..Skip::default() }, Skip { skip_carried: true, ..Skip::default() });
+        let targets = |cargo, skip| -> Vec<String> {
+            let all = save.targets(&data, &roads, &none, "mine.alpha", cargo, skip);
+            all.into_iter().filter(|t| !t.place.hidden).map(|t| t.place.id).collect()
+        };
+        let goods = |target, skip| -> Vec<String> {
+            let all = save.cargo_from(&data, &roads, &none, "mine.alpha", target, skip);
+            all.into_iter().filter(|c| !c.hidden).map(|c| c.id).collect()
+        };
+        assert_eq!(targets(None, visited), ["mill.alpha"]);
+        assert_eq!(goods(None, carried), ["crane"]);
+        // Without the heavy truck only the ore and the sheep are left, both done.
+        let light = FreightSave::parse((save_text() + &done).replace("heavy/", ""), INFO).unwrap();
+        let hidden = |skip| sources(&data, &light, skip).iter().map(|p| p.hidden).collect::<Vec<_>>();
+        assert_eq!((hidden(Skip::default()), hidden(carried), hidden(visited)), (vec![false, false], vec![true, true], vec![true, false]));
+        assert!(light.targets(&data, &roads, &none, "mine.alpha", None, carried).iter().all(|t| t.place.hidden));
+        // A choice the player has made counts even when it is done.
+        assert_eq!(targets(Some("ore"), carried), ["mill.alpha", "mill.beta", "mill.gamma"]);
+        assert_eq!(goods(Some("mill.beta"), visited), ["ore", "crane", "sheep"]);
+    }
+
+    #[test]
+    fn tells_what_the_player_has_already_driven() {
+        let (data, save) = sample();
+        let visits = |id| save.place(&data, id).map(|p| (p.loaded, p.unloaded)).unwrap();
+        assert_eq!((visits("mine.alpha"), visits("mill.beta"), visits("mill.alpha")), ((true, false), (false, true), (false, false)));
+        let roads: Roads = serde_json::from_str(ROADS).unwrap();
+        let carried: Vec<_> =
+            save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha", None, Skip::default()).into_iter().map(|c| (c.id, c.carried)).collect();
+        assert_eq!(carried, [("ore".to_string(), true), ("crane".to_string(), false), ("sheep".to_string(), false)]);
+    }
+
+    #[test]
     fn hides_cargo_without_a_truck_for_it() {
         let data: Data = serde_json::from_str(DATA).unwrap();
         let roads: Roads = serde_json::from_str(ROADS).unwrap();
         let save = FreightSave::parse(save_text().replace("heavy/", ""), INFO).unwrap();
-        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha")), ["ore", "sheep"]);
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha", None, Skip::default())), ["ore", "sheep"]);
     }
 
     #[test]
@@ -645,7 +854,7 @@ mod tests {
     fn hides_cargo_that_may_not_travel_as_far_as_its_takers() {
         let (data, save) = sample();
         let roads: Roads = serde_json::from_str(&ROADS.replace("[1, 5000, 2, 900000]", "[1, 601000, 3, 700000]")).unwrap();
-        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha")), ["ore", "crane"]);
+        assert_eq!(ids(&save.cargo_from(&data, &roads, &Distances::default(), "mine.alpha", None, Skip::default())), ["ore", "crane"]);
     }
 
     #[test]
@@ -673,8 +882,8 @@ mod tests {
     #[test]
     fn writes_the_job_into_the_empty_slot() {
         let (data, save) = sample();
-        let written = save.with_job(&data, &Distances::default(), &job()).unwrap();
-        assert_eq!(written.expires, 1000 + HOLD_MINUTES);
+        let written = write(&save, &data, &Distances::default(), &[job().clone()]).unwrap();
+        assert_eq!(written.jobs, [WrittenJob { km: 320, expires: 1000 + HOLD_MINUTES }]);
         let body = block(&written.text, "empty");
         assert_eq!(
             body,
@@ -700,18 +909,25 @@ mod tests {
             definition: "low.single".into(),
             ..job()
         };
-        let text = save.with_job(&data, &Distances::default(), &crane).unwrap().text;
+        let text = write(&save, &data, &Distances::default(), &[crane.clone()]).unwrap().text;
         assert!(block(&text, "soon").contains(" target: \"mill.alpha\"\n"));
         assert!(block(&text, "soon").contains(" company_truck: \"heavy/truck_soon\"\n"));
         assert_eq!(block(&text, "late"), block(&save.text, "late"));
 
         let without_heavy = FreightSave::parse(save_text().replace("heavy/", ""), INFO).unwrap();
-        assert!(without_heavy.with_job(&data, &Distances::default(), &crane).is_err());
+        assert!(write(&without_heavy, &data, &Distances::default(), &[crane]).is_err());
     }
 
     #[test]
-    fn known_distance_wins_over_the_players() {
+    fn distance_is_the_players_or_the_games_or_an_estimate() {
         let (data, save) = sample();
+        let to = |target: &str, variant: &str, definition: &str, km| NewJob {
+            target: target.into(),
+            variant: variant.into(),
+            definition: definition.into(),
+            km,
+            ..job()
+        };
         let mut distances = Distances::default();
         let known = Offer {
             source: "mine.alpha".into(),
@@ -720,8 +936,39 @@ mod tests {
             expires: 1,
         };
         distances.learn(&[known], 1);
-        let body = block(&save.with_job(&data, &distances, &job()).unwrap().text, "empty");
-        assert!(body.contains(" shortest_distance_km: 333\n ferry_time: 18\n ferry_price: 40\n"));
+        for (name, job, expected) in [
+            ("known", to("mill.gamma", "dump_n", "dump.double", None), " shortest_distance_km: 333\n ferry_time: 18\n ferry_price: 40\n"),
+            ("edited", to("mill.gamma", "dump_n", "dump.double", Some(400)), " shortest_distance_km: 400\n ferry_time: 18\n ferry_price: 40\n"),
+            ("estimate", to("mill.beta", "dump", "dump.single", None), " shortest_distance_km: 505\n ferry_time: 0\n ferry_price: 0\n"),
+        ] {
+            let body = block(&write(&save, &data, &distances, &[job]).unwrap().text, "empty");
+            assert!(body.contains(expected), "{name}: {body}");
+        }
+    }
+
+    #[test]
+    fn writes_several_jobs_into_different_slots() {
+        let (data, save) = sample();
+        let second = NewJob { km: Some(801), ..job() };
+        let third = NewJob { source: "mine.beta".into(), km: Some(50), variant: "dump".into(), definition: "dump.single".into(), ..job() };
+        let written = write(&save, &data, &Distances::default(), &[job(), second.clone(), third]).unwrap();
+        // One more day after 320 km, two more after 801 km.
+        let day = |n| 5320 + n * DAY_MINUTES;
+        assert_eq!(
+            written.jobs,
+            [(320, day(0)), (801, day(1)), (50, day(3))].map(|(km, expires)| WrittenJob { km, expires })
+        );
+        for (slot, company, index, km, expires) in [("empty", "mine.alpha", 1, 320, day(0)), ("full", "mine.alpha", 0, 801, day(1)), ("soon", "mine.beta", 1, 50, day(3))] {
+            let body = block(&written.text, slot);
+            assert!(body.contains(&format!(" expiration_time: {expires}\n urgency: 2\n shortest_distance_km: {km}\n")), "{slot}: {body}");
+            assert_eq!(event_time(company, index).captures(&written.text).unwrap()[1], expires.to_string());
+        }
+        assert!(written.text.contains(" data[0]: e4\n data[1]: e3\n data[2]: e2\n data[3]: e1\n"));
+
+        let error = write(&save, &data, &Distances::default(), &[job(), second.clone(), second]).err().unwrap();
+        assert!(error.starts_with("3. zakázka: "), "{error}");
+        assert_eq!(sources(&data, &save, Skip::default())[0].slots, 2);
+        assert!(write(&save, &data, &Distances::default(), &[]).is_err());
     }
 
     #[test]
@@ -738,13 +985,13 @@ mod tests {
             ("trailer not allowed in the state", NewJob { target: "mill.beta".into(), ..job() }),
             ("injected target", NewJob { target: "mill.gamma\"\n urgency: 0".into(), ..job() }),
             ("urgency", NewJob { urgency: 3, ..job() }),
-            ("no distance", NewJob { km: None, ..job() }),
+            ("no distance and no road", NewJob { km: None, ..job() }),
             ("zero distance", NewJob { km: Some(0), ..job() }),
             ("huge distance", NewJob { km: Some(MAX_DISTANCE_KM + 1), ..job() }),
             ("too far for the cargo", NewJob { cargo: "sheep".into(), variant: "pens".into(), definition: "pens".into(), km: Some(601), ..job() }),
         ];
         for (name, job) in cases {
-            assert!(save.with_job(&data, &Distances::default(), &job).is_err(), "{name}");
+            assert!(write(&save, &data, &Distances::default(), &[job.clone()]).is_err(), "{name}");
         }
     }
 
