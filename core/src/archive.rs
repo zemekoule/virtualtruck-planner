@@ -18,6 +18,10 @@ const BGRA: u32 = 91;
 const ZLIB: u32 = 1;
 const GDEFLATE: u32 = 3;
 
+// The tables of ATS 1.62 take up to 4 MB, a picture 48 kB and its material less than 1 kB.
+const MAX_TABLE: usize = 64 << 20;
+const MAX_FILE: usize = 128 << 10;
+
 fn mix(v: u64) -> u64 {
     v ^ v >> 47
 }
@@ -79,13 +83,16 @@ impl Archive<File> {
 
 impl<R: Read + Seek> Archive<R> {
     fn read_from(mut file: R) -> Option<Self> {
-        let header = read_at(&mut file, 0, 44)?;
+        let header = read_at(&mut file, 0, 44, 44)?;
         if header[..6] != *b"SCS#\x02\0" || header[8..12] != *b"CITY" {
             return None;
         }
         let place = |at: usize| u64::from_le_bytes(header[at..at + 8].try_into().unwrap());
-        let mut table = |size: usize, at: usize| inflate(&read_at(&mut file, place(at), u32_at(&header, size)?)?);
-        let (entries, meta) = (table(16, 28)?, table(24, 36)?);
+        let mut table = |count: usize, record: usize, at: usize| {
+            let size = (u32_at(&header, count)? as usize).checked_mul(record)?;
+            inflate(&read_at(&mut file, place(at), u32_at(&header, count + 4)? as usize, MAX_TABLE)?, size, MAX_TABLE)
+        };
+        let (entries, meta) = (table(12, 16, 28)?, table(20, 4, 36)?);
         let entries = entries.chunks_exact(16).map(|e| (u64::from_le_bytes(e[..8].try_into().unwrap()), u32_at(e, 8).unwrap() as usize)).collect();
         Some(Archive { file, entries, meta })
     }
@@ -107,14 +114,14 @@ impl<R: Read + Seek> Archive<R> {
     /// The packed content, its compression and its unpacked size.
     fn content(&mut self, at: usize) -> Option<(Vec<u8>, u32, usize)> {
         let (packed, size, place) = (u32_at(&self.meta, at)?, u32_at(&self.meta, at + 4)?, u32_at(&self.meta, at + 12)?);
-        let data = read_at(&mut self.file, u64::from(place) * 16, packed & 0xfff_ffff)?;
+        let data = read_at(&mut self.file, u64::from(place) * 16, (packed & 0xfff_ffff) as usize, MAX_FILE)?;
         Some((data, packed >> 28, (size & 0xfff_ffff) as usize))
     }
 
     pub fn text(&mut self, path: &str) -> Option<String> {
         let at = self.part(self.entry(path)?, 0, PLAIN)?;
-        let (data, compression, _) = self.content(at)?;
-        String::from_utf8(if compression == ZLIB { inflate(&data)? } else { data }).ok()
+        let (data, compression, size) = self.content(at)?;
+        String::from_utf8(if compression == ZLIB { inflate(&data, size, MAX_FILE)? } else { data }).ok()
     }
 
     /// An uncompressed BGRA image, the format of the icons.
@@ -143,17 +150,23 @@ fn u32_at(data: &[u8], at: usize) -> Option<u32> {
     Some(u32::from_le_bytes(data.get(at..at + 4)?.try_into().unwrap()))
 }
 
-fn read_at(file: &mut (impl Read + Seek), at: u64, size: u32) -> Option<Vec<u8>> {
+fn read_at(file: &mut (impl Read + Seek), at: u64, size: usize, max: usize) -> Option<Vec<u8>> {
     file.seek(SeekFrom::Start(at)).ok()?;
-    let mut data = Vec::new();
-    file.take(size.into()).read_to_end(&mut data).ok()?;
-    (data.len() == size as usize).then_some(data)
+    read_all(file.take(size as u64), size, max)
 }
 
-fn inflate(data: &[u8]) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    ZlibDecoder::new(data).read_to_end(&mut out).ok()?;
-    Some(out)
+fn inflate(data: &[u8], size: usize, max: usize) -> Option<Vec<u8>> {
+    read_all(ZlibDecoder::new(data).take(size as u64 + 1), size, max)
+}
+
+/// `size` comes from the archive, so a damaged one must not decide how much memory is taken.
+fn read_all(mut from: impl Read, size: usize, max: usize) -> Option<Vec<u8>> {
+    if size > max {
+        return None;
+    }
+    let mut data = Vec::new();
+    from.read_to_end(&mut data).ok()?;
+    (data.len() == size).then_some(data)
 }
 
 #[cfg(test)]
@@ -215,9 +228,9 @@ pub(crate) mod tests {
         let ((entries_at, entries_size), (meta_at, meta_size)) = (put(&entries), put(&meta));
         let header = [
             &b"SCS#\x02\0\0\0CITY"[..],
-            &[0; 4],
+            &3u32.to_le_bytes(),
             &entries_size.to_le_bytes(),
-            &[0; 4],
+            &16u32.to_le_bytes(),
             &meta_size.to_le_bytes(),
             &(u64::from(entries_at) * 16).to_le_bytes(),
             &(u64::from(meta_at) * 16).to_le_bytes(),
@@ -233,6 +246,29 @@ pub(crate) mod tests {
             assert_eq!(city64(path.as_bytes()), Some(hash), "{path}");
         }
         assert_eq!(city64(b"def"), None);
+    }
+
+    #[test]
+    fn unpacked_data_must_have_the_expected_size() {
+        let packed = deflate(&[7; 1000]);
+        assert_eq!(inflate(&packed, 1000, 1000), Some(vec![7; 1000]));
+        for (size, max) in [(999, 1000), (1001, 2000), (1000, 999), (0, 1000)] {
+            assert_eq!(inflate(&packed, size, max), None, "{size} {max}");
+        }
+    }
+
+    #[test]
+    fn archive_with_wrong_or_huge_tables_is_skipped() {
+        let file = sample("material/ui/cargo_icons", ("material/ui/cargo_icons/a.mat", "effect"), ("material/ui/cargo_icons/a.tobj", [0; 16]));
+        assert!(Archive::read_from(Cursor::new(&file)).is_some());
+        // The counts of both tables and their packed sizes.
+        for at in [12, 16, 20, 24] {
+            for value in [0, 1, u32::MAX] {
+                let mut damaged = file.clone();
+                damaged[at..at + 4].copy_from_slice(&u32::to_le_bytes(value));
+                assert!(Archive::read_from(Cursor::new(&damaged)).is_none(), "{at} {value}");
+            }
+        }
     }
 
     #[test]

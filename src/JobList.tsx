@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { QueuedJob, WrittenJobs } from './api'
 import { EditIcon } from './icons'
 import TrailerDialog from './TrailerDialog'
@@ -18,6 +18,13 @@ type Props = {
 /** Planned jobs in the order they are to be driven. */
 export default function JobList({ jobs, gameTime, icons, written, editing, onEdit, onRemove }: Props) {
   const [trailer, setTrailer] = useState<QueuedJob | null>(null)
+  const opener = useRef<HTMLButtonElement | null>(null)
+
+  // Safari does not focus a clicked button, so the browser alone would not return the focus to it.
+  const closeTrailer = () => {
+    setTrailer(null)
+    opener.current?.focus()
+  }
 
   return (
     <>
@@ -37,7 +44,14 @@ export default function JobList({ jobs, gameTime, icons, written, editing, onEdi
                   {q.cargo} · {done ? miles(done.km) : `${q.estimated ? 'asi ' : ''}${miles(q.shownKm)}`} mil
                 </div>
                 <div className="small">
-                  <button className="link" title="Ukázat návěs" onClick={() => setTrailer(q)}>
+                  <button
+                    className="link"
+                    title="Ukázat návěs"
+                    onClick={(e) => {
+                      opener.current = e.currentTarget
+                      setTrailer(q)
+                    }}
+                  >
                     {q.trailer}
                   </button>
                 </div>
@@ -61,7 +75,7 @@ export default function JobList({ jobs, gameTime, icons, written, editing, onEdi
           )
         })}
       </ul>
-      {trailer && <TrailerDialog load={trailer.load} name={trailer.trailer} onClose={() => setTrailer(null)} />}
+      {trailer && <TrailerDialog load={trailer.load} name={trailer.trailer} onClose={closeTrailer} />}
     </>
   )
 }

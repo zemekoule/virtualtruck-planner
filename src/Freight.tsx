@@ -58,8 +58,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   // null until the default folder is known, an emptied field stays empty.
   const [dir, setDir] = useState(() => loadDir('atsDir'))
   const [gameDir, setGameDir] = useState(() => loadDir('atsGameDir'))
-  // null until they are read.
-  const [icons, setIcons] = useState<Record<string, string> | null>(null)
+  // The pictures of cargo and the folder they were read from.
+  const [pictures, setPictures] = useState<{ dir: string; icons: Record<string, string> } | null>(null)
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
   const [opened, setOpened] = useState<OpenedFreightSave | null>(null)
@@ -146,18 +146,26 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     setGameDir(dir)
   }
 
-  // The pictures are only an addition, everything works without them.
+  const icons = pictures && pictures.dir === gameDir ? pictures.icons : null
+  const showsIcons = queue.length > 0 || tab === 'settings'
+
+  // Reading the pictures would hold up the saves, so it waits until they are to be seen. Everything works without them.
   useEffect(() => {
-    if (gameDir === null) return
-    setIcons(null)
+    if (!showsIcons || icons || gameDir === null) return
     let current = true
-    call<Record<string, string>>('cargo_icons', { gameDir })
-      .catch(() => ({}))
-      .then((found) => current && setIcons(found))
+    // The folder may be just being typed.
+    const wait = setTimeout(
+      () =>
+        call<Record<string, string>>('cargo_icons', { gameDir })
+          .catch(() => ({}))
+          .then((found) => current && setPictures({ dir: gameDir, icons: found })),
+      tab === 'settings' ? 500 : 0,
+    )
     return () => {
       current = false
+      clearTimeout(wait)
     }
-  }, [gameDir])
+  }, [showsIcons, gameDir, tab])
 
   useEffect(() => {
     if (dir === null) return

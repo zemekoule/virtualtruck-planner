@@ -445,6 +445,18 @@ button.link {
   border-radius: 10px;
 }
 
+.modal {
+  margin: auto;
+  padding: 0;
+  color: inherit;
+  background: none;
+  border: none;
+}
+
+.modal::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
 button.danger {
   color: #fff;
   background: #c94a4a;
