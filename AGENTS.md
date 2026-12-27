@@ -121,7 +121,7 @@ a JSON (viz README). Při změně portu uprav i `ALLOWED_ORIGINS`. Tento server 
 - **V ATS planner zapisuje jen nákladní zakázky, v ETS2 jen autobusy.** Přijetí
   obecné hlavičky SII neověřuje hru. Autobusový sběr, mapu ani časové předpoklady
   ETS2 na ATS nepoužívej a pravidla nákladů z ATS nepřenášej na ETS2 bez ověření.
-- Planner používá `decrypt_truck` jako knihovnu. [VirtualTruck App](https://github.com/zemekoule/virtualtruck-app)
+- Planner používá `decrypt_truck` jako knihovnu. Webová aplikace VirtualTruck (neveřejný repozitář)
   volá samostatné CLI téhož projektu s pevně určenou verzí. Změny `sii.rs`
   se v aplikaci přímo neprojeví. Při změně verze knihovny v `Cargo.lock`
   ověř kompatibilitu s CLI aplikace podle [formátu savu](docs/save-format.md).
