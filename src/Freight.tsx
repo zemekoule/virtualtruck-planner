@@ -151,7 +151,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   // Reading the pictures would hold up the saves, so it waits until they are to be seen. Everything works without them.
   useEffect(() => {
-    if (!showsIcons || icons || gameDir === null) return
+    // Nothing found can mean a disconnected disk, so another opening of a tab tries again.
+    if (!showsIcons || gameDir === null || (icons && Object.keys(icons).length)) return
     let current = true
     // The folder may be just being typed.
     const wait = setTimeout(
