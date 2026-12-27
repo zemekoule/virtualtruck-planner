@@ -256,6 +256,64 @@ button.link {
   border-bottom: 1px solid var(--border);
 }
 
+.stops .cargo {
+  flex: none;
+  width: 122px;
+  height: 96px;
+}
+
+.stops .item .link {
+  padding: 0;
+  font-size: inherit;
+  text-align: left;
+}
+
+.trailer {
+  display: block;
+  width: 100%;
+  margin: 20px 0;
+  fill: #aab1be;
+}
+
+.trailer .frame,
+.trailer .wheel {
+  fill: #6d7482;
+}
+
+.trailer .hub {
+  fill: #c9ced8;
+}
+
+.trailer .line,
+.trailer .slots,
+.trailer .ring,
+.trailer .strap,
+.trailer .unknown {
+  fill: none;
+  stroke: #7f8694;
+  stroke-width: 0.6;
+}
+
+.trailer .slots {
+  stroke: #4d5360;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 1.6;
+}
+
+.trailer .ring {
+  stroke: #6d7482;
+  stroke-width: 1.4;
+}
+
+.trailer .strap {
+  stroke: #4d5360;
+  stroke-width: 1;
+}
+
+.trailer .unknown {
+  stroke-dasharray: 3 2;
+}
+
 .stops .remove {
   margin-left: auto;
   color: var(--muted);

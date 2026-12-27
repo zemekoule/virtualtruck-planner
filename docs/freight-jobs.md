@@ -44,3 +44,14 @@ Tahač 10 t se 2 nápravami je odhadnutý z nabídek, ne z definic. Sedí u 99,8
 Nabídky hry v savech platily nejvýš asi 30 hodin. Zakázka s platností 3 dny ve hře fungovala, delší planner zapisuje u dalších zakázek v plánu a ve hře ověřená není.
 
 Základní pásmo ATS je MDT (`default_time_zone: -360` v `def/economy_data.sii`), státy mají vlastní. Planner ukazuje čas savu v MDT a den v týdnu počítá stejně jako v ETS2 (den 0 je pondělí). Ve hře to v ATS ověřené není.
+
+## Obrázky nákladů
+
+- Jsou v `material/ui/cargo_icons/` v `base.scs` a archivech DLC. Definice nákladu na obrázek neodkazuje, soubor `<náklad>.mat` má stejný název jako náklad a jeho `source` ukazuje na `.tobj`, který se může jmenovat jinak (`milk_t` → `milk`).
+- Všechny mají 122 × 96 bodů, BGRA bez další komprese textury, řádky zarovnané na 512 bajtů, v archivu zabalené GDeflate.
+- V ATS 1.62 ho nemají `battery`, `chem_granule`, `ethanol` a `sulfur`.
+- Pro návěsy má hra jen tři obecné symboly.
+
+## Soupravy návěsů
+
+`axles` je součet náprav celé soupravy včetně podvozků mezi návěsy. `double` a `triple` mají samé krátké návěsy s jednou nápravou, `rmdouble` dlouhý vpředu a krátký za ním, před každým dalším návěsem je podvozek s jednou nápravou. U `lowboy` je návěs jen jeden: `double_2_3` má před ním podvozek se 2 nápravami, `triple_2_2_2` a `triple_3_3_3` podvozek před ním i za ním.

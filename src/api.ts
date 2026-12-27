@@ -35,4 +35,4 @@ export type Load = { variant: string; definition: string; body: string; chain: s
 export type WrittenJobs = { folder: string; jobs: { km: number; expires: number }[] }
 export type NewJob = { source: string; target: string; cargo: string; variant: string; definition: string; urgency: number; km: number | null }
 // `km` of the job is only what the player typed, `shownKm` is what they saw when adding it.
-export type QueuedJob = { job: NewJob; from: Place; to: Place; cargo: string; trailer: string; shownKm: number; estimated: boolean }
+export type QueuedJob = { job: NewJob; from: Place; to: Place; cargo: string; load: Load; trailer: string; shownKm: number; estimated: boolean }

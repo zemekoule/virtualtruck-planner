@@ -35,10 +35,11 @@ službám, tedy i `server`. Vývojové nástroje jsou v [Dockerfile](Dockerfile)
 | `ETS2_DIR` | Skutečné profily ETS2 | `PLANNER_ETS2_DIR` | Izolovaná kopie profilů |
 | `LINES_DIR` | Skutečná databáze linek | `PLANNER_DB` | Kopie adresáře s `eut2.jsonl` |
 | `ATS_DIR` | Skutečné profily ATS | `PLANNER_ATS_DIR` | Izolovaná kopie profilů |
+| `ATS_GAME_DIR` | Nainstalovaná ATS, jen pro čtení | `PLANNER_ATS_GAME_DIR` | Stačí výchozí, bez hry prázdná složka |
 | `ROUTES_DIR` | Trasy a vzdálenosti aplikace pro macOS | `PLANNER_ROUTES` | Kopie adresáře s `routes.json` a `ats-distances.json` |
 
 **Před každým příkazem `docker compose` včetně `run --rm server cargo test`
-nastav všechny čtyři proměnné na izolované kopie nebo syntetická data.**
+nastav `ETS2_DIR`, `LINES_DIR`, `ATS_DIR` a `ROUTES_DIR` na izolované kopie nebo syntetická data.**
 Ověř i cesty uložené v UI a před zápisem skutečná připojení přes `docker inspect`.
 Samostatné příkazy pro `web` spouštěj s `--no-deps`, aby se znovu nevytvořil
 server. Instalaci a build prováděj v kontejneru, ať zachováš místní `node_modules`.
@@ -102,6 +103,8 @@ a JSON (viz README). Při změně portu uprav i `ALLOWED_ORIGINS`. Tento server 
   porovnej pravidla s nabídkami hry ve výslovně povolené kopii savu.
 - [Vzdálenosti](core/src/distances.rs) od hry se nesmí smíchat s odhady. Zakázka
   zapsaná s odhadem se proto zapamatuje a ze savu se nesbírá.
+- [Obrázky nákladů](core/src/icons.rs) se čtou až u hráče z nainstalované hry. Do repa,
+  testů ani instalace je nedávej. Návěsy jsou [vlastní kresby](src/TrailerPicture.tsx).
 
 ## ETS2, čas a hranice podpory
 

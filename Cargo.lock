@@ -2590,10 +2590,12 @@ name = "planner_core"
 version = "0.1.0"
 dependencies = [
  "aes",
+ "base64 0.23.1",
  "cbc",
  "decrypt_truck",
  "dirs 6.0.0",
  "flate2",
+ "png",
  "regex",
  "serde",
  "serde_json",
