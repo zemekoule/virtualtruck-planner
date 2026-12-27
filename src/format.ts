@@ -1,3 +1,5 @@
+import { Place } from './api'
+
 export const clock = (minutes: number) => `${Math.floor(minutes / 60) % 24}:${String(minutes % 60).padStart(2, '0')}`
 export const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`)
 
@@ -13,8 +15,19 @@ export const weekday = (gameTime: number) => DAYS[Math.floor(gameTime / 1440) % 
 // The planner writes an offer valid for 3 game days from the time of the save (HOLD_MINUTES in core/src/save.rs).
 export const OFFER_DAYS = 3
 
+// Each freight job waits a day longer for every started 800 km of the jobs before it (KM_PER_DAY in core/src/freight.rs).
+export const jobDays = (kmsBefore: number[]) => kmsBefore.reduce((days, km) => days + Math.ceil(km / 800), OFFER_DAYS)
+export const dayCount = (n: number) => `${n} ${n === 1 ? 'den' : n < 5 ? 'dny' : 'dnů'}`
+
 // An offer departs at its time of day, today if it is still ahead, otherwise tomorrow.
 export function nextDeparture(gameTime: number, departure: number) {
   const now = gameTime % 1440
   return gameTime - now + departure + (departure < now ? 1440 : 0)
 }
+
+export const companyName = (p: Place) => (p.depot ? `${p.company} (${p.depot})` : p.company)
+
+export const KM_PER_MILE = 1.609344
+export const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))
+
+export const URGENCY = ['Běžná', 'Důležitá', 'Spěšná']

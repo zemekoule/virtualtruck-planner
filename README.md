@@ -1,6 +1,8 @@
 # virtualtruck planner
 
-Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá vlastní linku město po městě nebo zájezd k památce a zapíše je do nového savu jako nabídku ve výchozím městě.
+Aplikace pro Euro Truck Simulator 2 a American Truck Simulator. V ETS2 z databáze autobusových linek poskládá vlastní linku město po městě nebo zájezd k památce a zapíše je do nového savu jako nabídku ve výchozím městě. V ATS zapíše vlastní zakázku pro kamion.
+
+## Autobusy v ETS2
 
 - Linka nahradí jednu pravidelnou nabídku (`line_offer_data`, typ `regular`) ve výchozím městě a vydrží v nabídce 3 herní dny.
 - Úseky (vzdálenost, čas, trajekt) jsou jen ty, které hra někdy nabídla se zvoleným stupněm náročného jízdního řádu (`tight_schedule_rank`), časy se podle něj liší. Stupně dalších dvou dovedností se do nabídky jen zapíšou.
@@ -14,11 +16,22 @@ Aplikace pro Euro Truck Simulator 2: z databáze autobusových linek poskládá 
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`) Uložená trasa se načítá z databáze linek, proto uložení trasy z nabídky hry databázi nejdřív aktualizuje.
 - Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy, které nejde přečíst, přeskočí).
 
-Co víme o savu, nabídkách linek a herním čase, je v [`docs/`](docs/).
+## Kamiony v ATS
+
+- Zakázka se skládá z výchozí firmy, nákladu, cílové firmy, návěsu a naléhavosti. Nabízí se jen to, co podle dat hry může vzniknout: co firma odesílá, kdo to přijímá a který návěs to uveze. Náklady a návěsy z DLC, která hráč nemá, v nabídce nejsou.
+- Náklad a cíl jde vybrat v libovolném pořadí, jeden seznam zúží druhý.
+- Zapíše se do nového očíslovaného savu na trh nákladů (Freight Market) výchozí firmy. Jede se vlastním tahačem s návěsem firmy. Zakázky pro vlastní návěs, World of Trucks ani speciální přepravy planner nezapisuje. Dovednosti řidiče (ADR, dálkové a další zakázky) nekontroluje.
+- Ikony u firem a nákladů ukazují, kde už hráč nakládal a vykládal a co už vezl. Berou se z deníku zakázek ve vybraném savu. Hotové firmy a náklady jde z výběru skrýt.
+- Návěs planner vybere náhodně z těch, které náklad uvezou, a jde změnit.
+- Do jednoho savu jde zapsat víc zakázek najednou: „Přidat do seznamu“ je dá do plánu, kde jdou upravit i odebrat, u jedné firmy nejvýš tolik, kolik má v savu míst. Plán platí jen pro vybraný save.
+- První zakázka platí 3 herní dny, každá další o den déle za každých započatých 800 km (asi 500 mil) zakázek před ní.
+- Vzdálenosti, které spočítala hra, si planner ukládá z otevřených savů do `ats-distances.json` vedle uložených tras, v Nastavení je načte ze všech savů profilu. Když vzdálenost nezná, odhadne ji z mapy. Obojí jde před zápisem ručně upravit, hra podle vzdálenosti počítá odměnu.
+
+Co víme o savu, nabídkách linek, nákladních zakázkách a herním čase, je v [`docs/`](docs/).
 
 ## Struktura
 
-- `core/` – jádro v Rustu: dešifrování savu, úseky z databáze, zápis linky.
+- `core/` – jádro v Rustu: dešifrování savu, úseky z databáze, zápis linky a nákladní zakázky, `core/data/` jsou data z ATS.
 - `src/` – rozhraní (Vite + React + TS).
 - `src-tauri/` – aplikace pro macOS (Tauri 2), volá jádro.
 - `dev-server/` – jádro přes HTTP, aby rozhraní šlo při vývoji spustit v prohlížeči.
@@ -31,11 +44,11 @@ Vše běží v Dockeru, na počítači není potřeba Rust ani Node.
 docker compose up
 ```
 
-Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR` na kopii. Pozor na `docker compose run web …`: přes `depends_on` znovu vytvoří `server` s výchozí složkou ETS2, tedy se skutečným profilem – pouštěj s `--no-deps` a před zápisem ověř mount (`docker inspect`).
+Rozhraní je na http://localhost:5190. Do kontejneru se připojí složka ETS2 (výchozí `~/Library/Application Support/Euro Truck Simulator 2`, jinak `ETS2_DIR`) složka ATS (výchozí `~/Library/Application Support/American Truck Simulator`, jinak `ATS_DIR`) a složka s databází linek (výchozí `../linky`, jinak `LINES_DIR`). Složka, která na počítači není, musí v proměnné ukazovat na jinou existující (třeba prázdnou), jinak se kontejnery nespustí. **Zápis jde do skutečného profilu**, na zkoušení nastav `ETS2_DIR`, `ATS_DIR`, `LINES_DIR` a `ROUTES_DIR` na kopie. Vzdálenosti v `ROUTES_DIR` se mění už otevřením savu z ATS. Pozor na `docker compose run web …`: přes `depends_on` znovu vytvoří `server` s výchozí složkou ETS2, tedy se skutečným profilem – pouštěj s `--no-deps` a před zápisem ověř mount (`docker inspect`).
 
 Rozhraní je dostupné jen z tohoto počítače: port 5190 je publikovaný na `127.0.0.1` a dev-server (8787) zůstává v síti Compose. Dev-server přijme jen `POST /api/<příkaz>` s `Content-Type: application/json`, objektem JSON v těle a `Origin` `http://localhost:5190` nebo `http://127.0.0.1:5190`; jinak vrátí chybu a příkaz nespustí. Kontrola původu chrání před cizími stránkami v prohlížeči, ne před programy na tomto počítači – ty se k rozhraní dostanou dál.
 
-Uložené trasy se ve vývoji čtou a zapisují do stejného souboru jako v aplikaci (jinak `ROUTES_DIR`).
+Uložené trasy a vzdálenosti se ve vývoji čtou a zapisují do stejné složky jako v aplikaci (jinak `ROUTES_DIR`).
 
 Testy a kontrola Tauri části:
 
@@ -57,6 +70,17 @@ python3 tools/extract-viewpoints.py <složka> "<instalace ETS2>"
 ```
 
 `src/viewpoints.json` (památky zájezdů: český název, poloha, pobyt a otevírací doba) bere názvy a otevírací dobu z archivů hry a polohu z `europe-cutscenes.json`.
+
+## Data z ATS
+
+`core/data/ats-freight.json` (firmy, náklady, návěsy, limity států) čte nástroj přímo z archivů hry, `core/data/ats-roads.json` (silnice pro odhad vzdálenosti) vzniká z výstupu parseru a příkazu `graph` generátoru TruckSim Maps. Po aktualizaci hry nebo novém DLC:
+
+```sh
+python3 tools/extract-freight.py "<instalace ATS>"
+npx parser -i "<instalace ATS>" -o <složka>   # v tools/trucksim-maps, Node ≥ 24
+npx tsx packages/clis/generator/index.ts graph -m usa -i <složka> -o <složka>
+node tools/extract-roads.mjs <složka>
+```
 
 ## Build
 

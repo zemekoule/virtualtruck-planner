@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 /// How long the inserted offer stays in the city before the game regenerates the slot.
-const HOLD_MINUTES: u64 = 3 * 24 * 60;
+pub(crate) const HOLD_MINUTES: u64 = 3 * 24 * 60;
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -326,7 +326,7 @@ fn offer_body(kind: Kind, source: &str, route: &[Segment], departure: u32, bus_n
 }
 
 /// The game keeps `economy_event_queue` ordered by event time.
-fn sort_event_queue(text: &str) -> Result<String, String> {
+pub(crate) fn sort_event_queue(text: &str) -> Result<String, String> {
     let times: HashMap<&str, u64> = re(r"(?m)^economy_event : (\S+) \{\n time: (\d+)$")
         .captures_iter(text)
         .map(|c| (c.get(1).unwrap().as_str(), c[2].parse().unwrap()))
@@ -362,9 +362,12 @@ fn profile_name(folder: &str) -> String {
     bytes.and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| folder.to_string())
 }
 
-fn read_sii(path: &Path) -> Result<String, String> {
+pub(crate) fn read_sii(path: &Path) -> Result<String, String> {
     sii::decode(&std::fs::read(path).map_err(|e| format!("{} nejde přečíst: {e}", path.display()))?)
 }
+
+/// A save made from the command line; the game itself refuses to load it.
+const COMMAND_LINE_SAVE: &str = "4294967295";
 
 pub fn list(ets2_dir: &Path) -> Vec<SaveEntry> {
     // Converted binary saves write a simple name without quotes.
@@ -377,6 +380,9 @@ pub fn list(ets2_dir: &Path) -> Vec<SaveEntry> {
             let Ok(save_dirs) = std::fs::read_dir(profile.path().join("save")) else { continue };
             for save in save_dirs.flatten() {
                 let path = save.path();
+                if save.file_name().to_str() == Some(COMMAND_LINE_SAVE) {
+                    continue;
+                }
                 let Ok(meta) = std::fs::metadata(path.join("game.sii")) else { continue };
                 let info = read_sii(&path.join("info.sii")).unwrap_or_default();
                 saves.push(SaveEntry {
@@ -404,7 +410,7 @@ pub fn write_new(save_dir: &Path, game_sii: &str, name: &str) -> Result<PathBuf,
     let next = std::fs::read_dir(parent)
         .map_err(|e| format!("{} nejde přečíst: {e}", parent.display()))?
         .flatten()
-        .filter_map(|e| e.file_name().to_str()?.parse::<u32>().ok())
+        .filter_map(|e| e.file_name().to_str().filter(|n| *n != COMMAND_LINE_SAVE)?.parse::<u32>().ok())
         .max()
         .map_or(1, |n| n + 1);
     let info = read_sii(&save_dir.join("info.sii"))?;
@@ -743,6 +749,7 @@ economy_event_queue : _nameless.q {
         let source = root.join("save/autosave");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::create_dir_all(root.join("save/7")).unwrap();
+        std::fs::create_dir_all(root.join("save").join(COMMAND_LINE_SAVE)).unwrap();
         std::fs::write(source.join("game.sii"), SAVE).unwrap();
         std::fs::write(source.join("info.sii"), "SiiNunit\n{\nsave_container : _nameless.1 {\n name: \"\"\n time: 5\n}\n}\n").unwrap();
 
