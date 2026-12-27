@@ -60,12 +60,12 @@ docker compose run --rm server cargo check -p virtualtruck-planner
 
 ## Mapa
 
-Mapa je schematická (jen silnice a města), ne plná mapa z virtualtruck-app: plná je pro desktopovou aplikaci příliš velká a její kód je pod GPL.
+Mapa je schematická (jen silnice a města), ne plná mapa z webové aplikace VirtualTruck: ta je pro desktopovou aplikaci příliš velká.
 
-`src/map.json` (silnice a města) se generuje z výstupu parseru [TruckSim Maps](https://github.com/truckermudgeon/maps), který je ve virtualtruck-app (`tools/trucksim-maps`). Po aktualizaci hry nebo novém DLC:
+`src/map.json` (silnice a města) se generuje z výstupu parseru [TruckSim Maps](https://github.com/truckermudgeon/maps). Bez úprav padal na hře 1.61: v ATS na rychlostních limitech Idaha, v ETS2 na `def/world/model.stable.sii` a ikoně `weigh_ico`, je potřeba je přeskočit. Po aktualizaci hry nebo novém DLC:
 
 ```sh
-npx parser -i "<instalace ETS2>" -o <složka>   # v tools/trucksim-maps, Node ≥ 24
+npx parser -i "<instalace ETS2>" -o <složka>   # v klonu TruckSim Maps, Node ≥ 24
 python3 tools/extract-map.py <složka>
 python3 tools/extract-viewpoints.py <složka> "<instalace ETS2>"
 ```
@@ -78,7 +78,7 @@ python3 tools/extract-viewpoints.py <složka> "<instalace ETS2>"
 
 ```sh
 python3 tools/extract-freight.py "<instalace ATS>"
-npx parser -i "<instalace ATS>" -o <složka>   # v tools/trucksim-maps, Node ≥ 24
+npx parser -i "<instalace ATS>" -o <složka>   # v klonu TruckSim Maps, Node ≥ 24
 npx tsx packages/clis/generator/index.ts graph -m usa -i <složka> -o <složka>
 node tools/extract-roads.mjs <složka>
 ```

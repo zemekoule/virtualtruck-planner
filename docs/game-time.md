@@ -1,6 +1,6 @@
 # Herní čas a časová pásma (ETS2)
 
-Platí pro planner i webovou aplikaci [virtualtruck-app](https://github.com/zemekoule/virtualtruck-app).
+Platí pro planner i webovou aplikaci VirtualTruck.
 
 - Herní čas (`game_time` v savu i v SDK) je v minutách.
 - Časová pásma (z `def.scs`): `default_time_zone: 120` (CEST), `time_zone` v minutách u každé `country.data.*`:

@@ -1,6 +1,6 @@
 # Formát savu (`game.sii`)
 
-Platí pro planner i import savu ve webové aplikaci [virtualtruck-app](https://github.com/zemekoule/virtualtruck-app).
+Platí pro planner i import savu ve webové aplikaci VirtualTruck.
 
 ## Formát
 

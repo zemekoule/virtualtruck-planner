@@ -2,7 +2,7 @@
 """Writes src/map.json (roads and cities for the schematic map) from the output of the TruckSim Maps parser for ETS2.
 
 Usage: extract-map.py <parser output dir>
-The parser is in virtualtruck-app (tools/trucksim-maps); rerun after a game update or a new DLC.
+The parser is https://github.com/truckermudgeon/maps; rerun after a game update or a new DLC.
 """
 import json
 import sys
