@@ -12,9 +12,6 @@ Aplikace pro Euro Truck Simulator 2 a American Truck Simulator. V ETS2 z databá
 - Zájezd (město → památka → zpět) nahradí jednu nabídku zájezdu (typ `tourist`) ve výchozím městě. „Nabídky hry“ jsou zájezdy, které hra ve městě nabízí ve vybraném savu, s odjezdem a dovednostmi; výběr je předvyplní a zájezd se zapíše místo té nabídky. „Vlastní cíl“ nabídne památky, ke kterým hra z města někdy zájezd nabídla (databáze linek). Časy zájezdu na dovednostech nezávisí, náročný jízdní řád hra u zájezdů nedává. Plánovač ukáže příjezd na památku, pobyt a otevírací dobu z definic hry a upozorní na příjezd v době, kdy je zavřená.
 - Nabídky bez autobusu (prázdné sloty, `bus_name: ""`) se nepřepisují.
 - U linky jde zvolit i den odjezdu (dnes až za 3 dny), aby šly naplánovat navazující linky. Den slouží jen plánovači (příjezd, upozornění na vypršení nabídky), save drží jen čas odjezdu.
-- Náklad a cíl jde vybrat v libovolném pořadí, jeden seznam zúží druhý.
-- Ikony u firem a nákladů ukazují, kde už hráč nakládal a vykládal a co už vezl. Berou se z deníku zakázek ve vybraném savu. Hotové firmy a náklady jde z výběru skrýt.
-- Návěs planner vybere náhodně z těch, které náklad uvezou, a jde změnit.
 - Do jednoho savu jde zapsat víc linek a zájezdů najednou: „Přidat do zápisu“ je dá do fronty („K zápisu“ v hlavičce), každá nahradí jinou nabídku. Trasa bez vybrané nabídky hry vezme ve výchozím městě první nabídku, kterou nepřepisuje jiná trasa zápisu. Fronta platí jen pro vybraný save, při změně savu se vyprázdní.
 - Trasy jde uložit a později načíst (`routes.json` v `~/Library/Application Support/virtualtruck-planner/`) Uložená trasa se načítá z databáze linek, proto uložení trasy z nabídky hry databázi nejdřív aktualizuje.
 - Databáze linek (`eut2.jsonl`, jeden řádek `{"offer": {…}}` na nabídku ze savu, bez autobusu a času odjezdu – ty plánovač bere jen z nabídek ve vybraném savu) není součástí repa. Tlačítko „Aktualizovat databázi linek“ do ní přidá nabídky ze všech savů profilu, které v ní ještě nejsou (savy, které nejde přečíst, přeskočí).
@@ -22,6 +19,7 @@ Aplikace pro Euro Truck Simulator 2 a American Truck Simulator. V ETS2 z databá
 ## Kamiony v ATS
 
 - Zakázka se skládá z výchozí firmy, nákladu, cílové firmy, návěsu a naléhavosti. Nabízí se jen to, co podle dat hry může vzniknout: co firma odesílá, kdo to přijímá a který návěs to uveze. Náklady a návěsy z DLC, která hráč nemá, v nabídce nejsou.
+- Náklad a cíl jde vybrat v libovolném pořadí, jeden seznam zúží druhý.
 - Zapíše se do nového očíslovaného savu na trh nákladů (Freight Market) výchozí firmy. Jede se vlastním tahačem s návěsem firmy. Zakázky pro vlastní návěs, World of Trucks ani speciální přepravy planner nezapisuje. Dovednosti řidiče (ADR, dálkové a další zakázky) nekontroluje.
 - Ikony u firem a nákladů ukazují, kde už hráč nakládal a vykládal a co už vezl. Berou se z deníku zakázek ve vybraném savu. Hotové firmy a náklady jde z výběru skrýt.
 - Návěs planner vybere náhodně z těch, které náklad uvezou, a jde změnit.

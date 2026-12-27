@@ -118,8 +118,12 @@ struct FreightArgs {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FreightWriteArgs {
     save: PathBuf,
+    /// The save the player planned with.
+    saved_at: u64,
+    game_time: u64,
     jobs: Vec<freight::NewJob>,
     name: String,
 }
@@ -346,10 +350,12 @@ impl Planner {
 
     fn freight_write(&self, a: &FreightWriteArgs) -> Result<Value, String> {
         let save = self.freight_save(&a.save)?;
+        if (save.saved_at, save.game_time) != (a.saved_at, a.game_time) {
+            return Err("Save se mezitím změnil, naplánuj zakázky znovu.".into());
+        }
         let _lock = self.distances.lock().unwrap();
         let path = distances_path()?;
         let mut distances = Distances::load(&path)?;
-        // The game may have rewritten the save since it was opened.
         distances.learn(save.offers(), save.saved_at);
         let written = save.with_jobs(freight::data(), freight::roads(), &distances, &a.jobs)?;
         // Noted before the save exists, otherwise a failure here would leave distances that look like the game's own.
@@ -400,5 +406,28 @@ impl Planner {
             *cached = Some((path.to_path_buf(), modified, Db { lines: Segments::parse(&text)?, tours: Tours::parse(&text)? }));
         }
         f(&cached.as_ref().unwrap().2)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn freight_plan_is_written_only_into_the_save_it_was_made_for() {
+        let dir = std::env::temp_dir().join(format!("planner-freight-{}/save/autosave", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("game.sii"), "SiiNunit\n{\neconomy : _e {\n game_time: 1000\n}\n}\n").unwrap();
+        std::fs::write(dir.join("info.sii"), "SiiNunit\n{\nsave_container : _s {\n name: \"\"\n file_time: 70\n}\n}\n").unwrap();
+        let write = |saved_at, game_time| {
+            let args = json!({ "save": dir, "savedAt": saved_at, "gameTime": game_time, "jobs": [], "name": "x" });
+            Planner::default().call("freight_write", args).unwrap_err()
+        };
+        assert_eq!(write(70, 1000), "Není co zapsat.");
+        for (saved_at, game_time) in [(71, 1000), (70, 1001)] {
+            assert_eq!(write(saved_at, game_time), "Save se mezitím změnil, naplánuj zakázky znovu.");
+        }
+        assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
+        std::fs::remove_dir_all(dir.parent().unwrap().parent().unwrap()).unwrap();
     }
 }

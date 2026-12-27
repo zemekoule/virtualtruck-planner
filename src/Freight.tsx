@@ -73,6 +73,12 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [formRevision, setFormRevision] = useState(0)
   const editedTrailer = useRef<{ variant: string; definition: string } | null>(null)
   const [distancesRevision, setDistancesRevision] = useState(0)
+  const [checkRevision, setCheckRevision] = useState(0)
+  // Whether a changed save would take something from the player.
+  const planning = useRef(false)
+  // What is chosen by the time a check of the save gets its answer.
+  const latest = useRef({ savePath, opened })
+  latest.current = { savePath, opened }
   const [learned, setLearned] = useState<Learned | null>(null)
   const [saveName, setSaveName] = useState('')
   const [writeOpen, setWriteOpen] = useState(false)
@@ -156,15 +162,21 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     setTypedMiles(null)
   }
 
-  useEffect(() => {
-    setOpened(null)
+  const resetPlan = () => {
     setSourceCity('')
     chooseSource('')
     // The queued jobs take slots of this save.
     setQueue([])
     setEditing(null)
+    setUrgency(0)
     setSaveName('')
     setWritten(null)
+    setWriteOpen(false)
+  }
+
+  useEffect(() => {
+    setOpened(null)
+    resetPlan()
     if (!savePath) return
     return fetchFor(async (wanted) => {
       const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
@@ -172,38 +184,58 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     })
   }, [savePath])
 
-  // The game rewrites its saves. The plan stays and everything around it follows the new content.
-  const followSave = async (wanted: () => boolean) => {
+  // A save rewritten in place is another save: the plan was made for the old one. Tells whether that happened.
+  const followSave = async (wanted = () => true) => {
     const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
-    if (!wanted() || !opened || (save.savedAt === opened.savedAt && save.gameTime === opened.gameTime)) return
+    const before = latest.current.opened
+    if (!wanted() || latest.current.savePath !== savePath) return false
+    if (before && save.savedAt === before.savedAt && save.gameTime === before.gameTime) return false
+    if (before) resetPlan()
+    setError(before && planning.current ? 'Save se mezitím změnil, plánování proto začíná znovu.' : '')
+    latest.current.opened = save
     setOpened(save)
-    setDistancesRevision((r) => r + 1)
+    return !!before
+  }
+
+  // An unreadable save is reported by the next thing the player does with it.
+  const followQuietly = () => {
+    let current = true
+    followSave(() => current).catch(() => {})
+    return () => {
+      current = false
+    }
   }
 
   useEffect(() => {
-    if (!opened) return
-    let request = 0
+    // The result of a write stays on screen, the save is looked at once it is closed.
+    if (!savePath || writing || written) return
+    let cancel = () => {}
     const onFocus = () => {
-      const mine = ++request
-      // An unreadable save is reported by the next thing the player does with it.
-      followSave(() => mine === request).catch(() => {})
+      cancel()
+      cancel = followQuietly()
     }
     window.addEventListener('focus', onFocus)
     return () => {
-      request++
+      cancel()
       window.removeEventListener('focus', onFocus)
     }
-  }, [opened, savePath])
+  }, [opened, savePath, writing, written])
 
   // What the player confirms has to be what gets written, so writing waits for a look at the save.
   useEffect(() => {
     setChecked(false)
-    if (!writeOpen) return
+    if (!writeOpen) return opened ? followQuietly() : undefined
     return fetchFor(async (wanted) => {
-      await followSave(wanted)
+      if (await followSave(wanted)) return
+      await refreshQueue(wanted)
       if (wanted()) setChecked(true)
     })
-  }, [writeOpen])
+  }, [writeOpen, checkRevision])
+
+  const retryCheck = () => {
+    setError('')
+    setCheckRevision((r) => r + 1)
+  }
 
   // A city with a single company needs no second choice.
   const onlyIn = (places: Place[], city: string) => {
@@ -223,7 +255,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   // The lists of another company must not serve the new one while its own are on the way.
   const switchSource = (id: string) => {
-    if (id === source) return
+    // Clearing also comes from a check of the save started with another company chosen.
+    if (id && id === source) return
     setSource(id)
     setCargoes([])
     setTargets([])
@@ -304,20 +337,21 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }, [savePath, source, cargo, target, formRevision])
 
   // Planned jobs without a distance of the player's follow what the game knows by now, the save gets it too.
+  const refreshQueue = async (wanted: () => boolean) => {
+    const fresh = await Promise.all(
+      queue.map(async (q) => {
+        if (q.job.km !== null) return q
+        const list = await call<Target[]>('freight_targets', { save: savePath, source: q.job.source, cargo: q.job.cargo })
+        const now = list.find((t) => t.id === q.job.target)
+        return now && now.km !== null ? { ...q, shownKm: now.km, estimated: !now.exact } : q
+      }),
+    )
+    // Jobs may have been changed in the meantime.
+    if (wanted()) setQueue((current) => current.map((q) => fresh[queue.indexOf(q)] ?? q))
+  }
+
   useEffect(() => {
-    if (!queue.length) return
-    return fetchFor(async (wanted) => {
-      const fresh = await Promise.all(
-        queue.map(async (q) => {
-          if (q.job.km !== null) return q
-          const list = await call<Target[]>('freight_targets', { save: savePath, source: q.job.source, cargo: q.job.cargo })
-          const now = list.find((t) => t.id === q.job.target)
-          return now && now.km !== null ? { ...q, shownKm: now.km, estimated: !now.exact } : q
-        }),
-      )
-      // Jobs may have been changed in the meantime.
-      if (wanted()) setQueue((current) => current.map((q) => fresh[queue.indexOf(q)] ?? q))
-    })
+    if (queue.length) return fetchFor(refreshQueue)
   }, [distancesRevision])
 
   const learn = () =>
@@ -385,6 +419,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }
 
   const started = !!cargo || !!targetCity || (last ? sourceCity !== cityOf(last.id) : !!sourceCity)
+  planning.current = queue.length > 0 || !!cargo || !!targetCity
 
   const removeJob = (index: number) => {
     const next = queue.filter((_, i) => i !== index)
@@ -414,7 +449,19 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     run(async () => {
       setWriting(true)
       try {
-        setWritten(await call<WrittenJobs>('freight_write', { save: savePath, jobs: queue.map((q) => q.job), name: saveName || defaultName }))
+        setWritten(
+          await call<WrittenJobs>('freight_write', {
+            save: savePath,
+            savedAt: opened?.savedAt,
+            gameTime: opened?.gameTime,
+            jobs: queue.map((q) => q.job),
+            name: saveName || defaultName,
+          }),
+        )
+      } catch (e) {
+        const dropped = await followSave().catch(() => false)
+        const reason = String(e)
+        throw dropped && !reason.startsWith('Save se mezitím změnil') ? `${reason} Save se mezitím změnil, plánování proto začíná znovu.` : e
       } finally {
         setWriting(false)
       }
@@ -714,6 +761,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           onName={setSaveName}
           busy={writing}
           loading={busy || !checked}
+          onRetry={busy || checked ? undefined : retryCheck}
           error={error}
           written={written}
           onWrite={write}

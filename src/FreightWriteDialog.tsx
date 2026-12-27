@@ -15,12 +15,14 @@ type Props = {
   error: string
   written: WrittenJobs | null
   onWrite: () => void
+  /** Offered when the plan could not be compared with the save. */
+  onRetry?: () => void
   onClose: () => void
 }
 
 const jobCount = (n: number) => (n === 1 ? 'zakázku' : n < 5 ? `${n} zakázky` : `${n} zakázek`)
 
-export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, loading, error, written, onWrite, onClose }: Props) {
+export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, loading, error, written, onWrite, onRetry, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -40,7 +42,16 @@ export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, 
         <p className="muted small">
           Hra musí být zavřená. Původní save zůstane beze změny, vše se zapíše do jednoho nového očíslovaného savu.
         </p>
-        {error && <p className="error">{error}</p>}
+        {error && (
+          <p className="error">
+            {error}
+            {onRetry && !written && (
+              <button className="link" onClick={onRetry}>
+                Zkusit znovu
+              </button>
+            )}
+          </p>
+        )}
         {written ? (
           <>
             <p className="ok">
