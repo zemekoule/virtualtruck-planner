@@ -5,6 +5,7 @@ import JobList from './JobList'
 type Props = {
   jobs: QueuedJob[]
   gameTime: number
+  icons: Record<string, string>
   onRemove: (index: number) => void
   profile: string
   name: string
@@ -22,7 +23,7 @@ type Props = {
 
 const jobCount = (n: number) => (n === 1 ? 'zakázku' : n < 5 ? `${n} zakázky` : `${n} zakázek`)
 
-export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, name, onName, busy, loading, error, written, onWrite, onRetry, onClose }: Props) {
+export default function FreightWriteDialog({ jobs, gameTime, icons, onRemove, profile, name, onName, busy, loading, error, written, onWrite, onRetry, onClose }: Props) {
   useEffect(() => {
     const close = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
     window.addEventListener('keydown', close)
@@ -33,7 +34,7 @@ export default function FreightWriteDialog({ jobs, gameTime, onRemove, profile, 
     <div className="overlay" onClick={onClose}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label="Zapsat do savu" onClick={(e) => e.stopPropagation()}>
         <h2>Zapsat do savu</h2>
-        <JobList jobs={jobs} gameTime={gameTime} written={written ?? undefined} onRemove={written || busy ? undefined : onRemove} />
+        <JobList jobs={jobs} gameTime={gameTime} icons={icons} written={written ?? undefined} onRemove={written || busy ? undefined : onRemove} />
         <p className="muted small">Profil: {profile}</p>
         <label>
           Název savu

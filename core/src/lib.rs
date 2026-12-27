@@ -1,6 +1,9 @@
+mod archive;
 pub mod collect;
 pub mod distances;
 pub mod freight;
+mod gdeflate;
+mod icons;
 pub mod lines;
 pub mod routes;
 pub mod save;
@@ -13,6 +16,7 @@ use lines::Segments;
 use tours::Tours;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -26,6 +30,8 @@ pub struct Planner {
     freight: Mutex<Option<(PathBuf, [SystemTime; 2], Arc<FreightSave>)>>,
     /// Held while the distance database is read, changed and stored.
     distances: Mutex<()>,
+    /// Pictures of cargo by the folder of the game, reading them takes a while.
+    icons: Mutex<Option<(PathBuf, BTreeMap<String, String>)>>,
 }
 
 /// The line database, read as line segments and as tours.
@@ -119,6 +125,12 @@ struct FreightArgs {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct IconsArgs {
+    game_dir: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct FreightWriteArgs {
     save: PathBuf,
     /// The save the player planned with.
@@ -182,10 +194,15 @@ fn game_dir(variable: &str, folder: &str) -> Option<PathBuf> {
     })
 }
 
+fn ats_game_dir() -> Option<PathBuf> {
+    std::env::var("PLANNER_ATS_GAME_DIR").map(PathBuf::from).ok().or_else(|| icons::find_game(&dirs::data_dir()?.join("Steam")))
+}
+
 pub fn default_paths() -> Value {
     json!({
         "ets2Dir": game_dir("PLANNER_ETS2_DIR", "Euro Truck Simulator 2"),
         "atsDir": game_dir("PLANNER_ATS_DIR", "American Truck Simulator"),
+        "atsGameDir": ats_game_dir(),
         "db": std::env::var("PLANNER_DB").ok(),
     })
 }
@@ -299,8 +316,22 @@ impl Planner {
                 let a: SaveArgs = args(value)?;
                 self.freight_learn(&a.save)
             }
+            "cargo_icons" => {
+                let a: IconsArgs = args(value)?;
+                Ok(json!(self.cargo_icons(a.game_dir)))
+            }
             _ => Err(format!("Neznámý příkaz {cmd}.")),
         }
+    }
+
+    fn cargo_icons(&self, dir: PathBuf) -> BTreeMap<String, String> {
+        let mut cached = self.icons.lock().unwrap();
+        if let Some((_, icons)) = cached.as_ref().filter(|(d, icons)| *d == dir && !icons.is_empty()) {
+            return icons.clone();
+        }
+        let icons = icons::read(&dir, freight::cargo_ids());
+        *cached = Some((dir, icons.clone()));
+        icons
     }
 
     fn freight_save(&self, dir: &Path) -> Result<Arc<FreightSave>, String> {

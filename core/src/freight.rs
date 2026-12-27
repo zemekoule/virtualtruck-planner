@@ -87,6 +87,10 @@ pub struct Roads {
     roads: Vec<Vec<usize>>,
 }
 
+pub fn cargo_ids() -> impl Iterator<Item = &'static String> {
+    data().cargo.keys()
+}
+
 pub fn data() -> &'static Data {
     static DATA: OnceLock<Data> = OnceLock::new();
     DATA.get_or_init(|| serde_json::from_str(include_str!("../data/ats-freight.json")).expect("ats-freight.json"))

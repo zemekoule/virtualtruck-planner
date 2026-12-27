@@ -17,11 +17,21 @@ const pounds = (kg: number) => `${Math.round(kg * 2.20462).toLocaleString('cs')}
 type Tab = 'planner' | 'settings'
 type Learned = { added: number; total: number; saves: number; unreadable: number }
 
-function loadDir(): string | null {
+type DirKey = 'atsDir' | 'atsGameDir'
+
+function loadDir(key: DirKey): string | null {
   try {
-    return localStorage.getItem('atsDir') || null
+    return localStorage.getItem(key) || null
   } catch {
     return null
+  }
+}
+
+function storeDir(key: DirKey, dir: string) {
+  try {
+    localStorage.setItem(key, dir)
+  } catch {
+    // The folder is a convenience only.
   }
 }
 
@@ -46,7 +56,10 @@ const distanceText = (t: Target) => (t.km === null ? 'vzdálenost neznáme' : `$
 
 export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
   // null until the default folder is known, an emptied field stays empty.
-  const [dir, setDir] = useState(loadDir)
+  const [dir, setDir] = useState(() => loadDir('atsDir'))
+  const [gameDir, setGameDir] = useState(() => loadDir('atsGameDir'))
+  // The pictures of cargo and the folder they were read from.
+  const [pictures, setPictures] = useState<{ dir: string; icons: Record<string, string> } | null>(null)
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
   const [opened, setOpened] = useState<OpenedFreightSave | null>(null)
@@ -118,19 +131,46 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }, [writeOpen])
 
   useEffect(() => {
-    if (dir !== null) return
-    call<{ atsDir: string | null }>('default_paths')
-      .then((p) => setDir(p.atsDir ?? ''))
+    if (dir !== null && gameDir !== null) return
+    call<{ atsDir: string | null; atsGameDir: string | null }>('default_paths')
+      .then((p) => {
+        setDir((d) => d ?? p.atsDir ?? '')
+        setGameDir((d) => d ?? p.atsGameDir ?? '')
+      })
       .catch(fail)
-  }, [dir])
+  }, [dir, gameDir])
+
+  // Only a folder typed by the player is kept, the game found by the planner can move.
+  const chooseGameDir = (dir: string) => {
+    storeDir('atsGameDir', dir)
+    setGameDir(dir)
+  }
+
+  const icons = pictures && pictures.dir === gameDir ? pictures.icons : null
+  const showsIcons = queue.length > 0 || tab === 'settings'
+
+  // Reading the pictures would hold up the saves, so it waits until they are to be seen. Everything works without them.
+  useEffect(() => {
+    // Nothing found can mean a disconnected disk, so another opening of a tab tries again.
+    if (!showsIcons || gameDir === null || (icons && Object.keys(icons).length)) return
+    let current = true
+    // The folder may be just being typed.
+    const wait = setTimeout(
+      () =>
+        call<Record<string, string>>('cargo_icons', { gameDir })
+          .catch(() => ({}))
+          .then((found) => current && setPictures({ dir: gameDir, icons: found })),
+      tab === 'settings' ? 500 : 0,
+    )
+    return () => {
+      current = false
+      clearTimeout(wait)
+    }
+  }, [showsIcons, gameDir, tab])
 
   useEffect(() => {
     if (dir === null) return
-    try {
-      localStorage.setItem('atsDir', dir)
-    } catch {
-      // The folder is a convenience only.
-    }
+    storeDir('atsDir', dir)
     let current = true
     call<SaveEntry[]>('list_saves', { ets2Dir: dir })
       .then((list) => {
@@ -379,6 +419,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
           from,
           to,
           cargo: cargoName,
+          load,
           trailer: labels[+trailer],
           shownKm: km,
           estimated: typed === null && !to.exact,
@@ -668,7 +709,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                 <h3>
                   Naplánované zakázky, celkem {planned.toLocaleString('cs')} mil. Každá další platí déle, aby se stihly ty před ní.
                 </h3>
-                <JobList jobs={queue} gameTime={opened?.gameTime ?? 0} editing={editing} onEdit={editJob} onRemove={removeJob} />
+                <JobList jobs={queue} gameTime={opened?.gameTime ?? 0} icons={icons ?? {}} editing={editing} onEdit={editJob} onRemove={removeJob} />
               </div>
             )}
             {from && to && load ? (
@@ -734,6 +775,16 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             </label>
           </div>
           <div className="card">
+            <label>
+              Složka s nainstalovanou hrou
+              <input value={gameDir ?? ''} onChange={(e) => chooseGameDir(e.target.value)} />
+            </label>
+            <p className="muted small">
+              Planner z ní čte jen obrázky nákladů.{' '}
+              {icons && (Object.keys(icons).length ? `Našel jich ${Object.keys(icons).length}.` : 'V téhle složce žádné nenašel, seznam zakázek bude bez nich.')}
+            </p>
+          </div>
+          <div className="card">
             <h3>Databáze vzdáleností</h3>
             <p className="muted small">
               Vzdálenosti mezi firmami, které spočítala sama hra. Z vybraného savu se doplňují samy, tady je načteš ze všech savů profilu.
@@ -755,6 +806,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
         <FreightWriteDialog
           jobs={queue}
           gameTime={opened?.gameTime ?? 0}
+          icons={icons ?? {}}
           onRemove={removeJob}
           profile={save ? profileName(save) : ''}
           name={saveName || defaultName}
