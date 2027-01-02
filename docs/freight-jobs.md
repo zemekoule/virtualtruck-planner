@@ -1,6 +1,6 @@
 # Nákladní zakázky (ATS i ETS2)
 
-Pravidla jsou z definic hry (ATS 1.62) a porovnaná s 54 836 nabídkami, které hra sama vytvořila v savech jednoho profilu (prosinec 2026). ETS2 1.62 má stejná pravidla: sedí u všech 65 184 nabídek z 24 savů jednoho profilu (leden 2027), počet kusů se liší u 2. Zapsaná zakázka v ETS2 zatím ve hře vyzkoušená není. Co je v ETS2 jinak, je u jednotlivých částí.
+Pravidla jsou z definic hry (ATS 1.62) a porovnaná s 54 836 nabídkami, které hra sama vytvořila v savech jednoho profilu (prosinec 2026). ETS2 1.62 má stejná pravidla: sedí u všech 65 184 nabídek z 24 savů jednoho profilu (leden 2027), počet kusů se liší u 2. Co je v ETS2 jinak, je u jednotlivých částí.
 
 ## Nabídka v savu
 
@@ -11,7 +11,7 @@ Pravidla jsou z definic hry (ATS 1.62) a porovnaná s 54 836 nabídkami, které 
 - `fill_ratio` je vždy 1, `trailer_place` 0.
 - `cargo_offer_seeds[]` jsou nejspíš nabídky pro vlastní návěs (Cargo Market), planner je nečte ani nemění.
 
-Ověřeno ve hře (ATS, 26. 12. 2026): zakázka zapsaná do prázdného místa se objevila na trhu nákladů, šla převzít i doručit. SDK hlásilo zapsanou vzdálenost jako `planned_distance.km`, odměna přišla celá.
+Ověřeno ve hře (ATS, 26. 12. 2026): zakázka zapsaná do prázdného místa se objevila na trhu nákladů, šla převzít i doručit. SDK hlásilo zapsanou vzdálenost jako `planned_distance.km`, odměna přišla celá. V ETS2 (1.62, 2. 1. 2027) stejně dopadla zakázka s trajektem: za trajekt se platila zapsaná cena a do vzdálenosti se nepočítal.
 
 ## Co hra dovolí
 
