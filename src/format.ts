@@ -15,8 +15,9 @@ export const weekday = (gameTime: number) => DAYS[Math.floor(gameTime / 1440) % 
 // The planner writes an offer valid for 3 game days from the time of the save (HOLD_MINUTES in core/src/save.rs).
 export const OFFER_DAYS = 3
 
-// Each freight job waits a day longer for every started 800 km of the jobs before it (KM_PER_DAY in core/src/freight.rs).
-export const jobDays = (kmsBefore: number[]) => kmsBefore.reduce((days, km) => days + Math.ceil(km / 800), OFFER_DAYS)
+// Each freight job waits longer for the jobs before it, a day for 800 km and the time on ferries (`days` in core/src/freight.rs).
+export const jobDays = (before: { shownKm: number; ferryTime: number }[]) =>
+  before.reduce((days, job) => days + Math.ceil((job.shownKm * 1440 + job.ferryTime * 800) / (800 * 1440)), OFFER_DAYS)
 export const dayCount = (n: number) => `${n} ${n === 1 ? 'den' : n < 5 ? 'dny' : 'dnů'}`
 
 // An offer departs at its time of day, today if it is still ahead, otherwise tomorrow.
@@ -28,6 +29,5 @@ export function nextDeparture(gameTime: number, departure: number) {
 export const companyName = (p: Place) => (p.depot ? `${p.company} (${p.depot})` : p.company)
 
 export const KM_PER_MILE = 1.609344
-export const miles = (km: number) => Math.max(1, Math.round(km / KM_PER_MILE))
 
 export const URGENCY = ['Běžná', 'Důležitá', 'Spěšná']

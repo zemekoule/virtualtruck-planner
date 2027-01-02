@@ -1,10 +1,10 @@
-//! Distances between ATS companies the game itself gave in its offers, collected from saves.
-use crate::freight::Offer;
+//! Distances between companies the game itself gave in its offers, collected from saves.
+use crate::freight::{Game, Offer};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Distance {
     pub km: u32,
@@ -45,8 +45,12 @@ fn pair(source: &str, target: &str) -> String {
     format!("{source}>{target}")
 }
 
-pub fn default_path() -> Option<PathBuf> {
-    crate::routes::default_path().map(|p| p.with_file_name("ats-distances.json"))
+pub fn default_path(game: Game) -> Option<PathBuf> {
+    let file = match game {
+        Game::Eut2 => "eut2-distances.json",
+        Game::Ats => "ats-distances.json",
+    };
+    crate::routes::default_path().map(|p| p.with_file_name(file))
 }
 
 impl Distances {

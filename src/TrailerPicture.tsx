@@ -94,14 +94,14 @@ const SHAPES: Record<string, Shape> = {
   dropdeck: {
     frame: () => 'M4 30h78l5-6h29v1.8H89l-5 6H4z',
     legsTop: 26,
-    wheels: (count) => (count < 3 ? [13, 27] : [9, 18, 27]),
+    wheels: (count) => (count < 3 ? [13, 27] : range(0, count - 1, 1).map((i) => 9 + i * 9)),
     wheelSize: 3.7,
     body: () => <path d="M4 27.6h76.6l5-5.8H116v2.6H87l-5 5.8H4z" />,
   },
   lowboy: {
     frame: () => '',
     legsTop: 0,
-    wheels: (count) => (count < 3 ? [12, 22] : [9, 17.6, 26.2]),
+    wheels: (count) => [[12, 22], [9, 17.6, 26.2], [6, 13.5, 21, 28.5]][Math.min(Math.max(count, 2), 4) - 2],
     wheelSize: 3.7,
     body: () => (
       <>
@@ -229,6 +229,9 @@ const SHAPES: Record<string, Shape> = {
   },
 }
 
+SHAPES.lowbed = SHAPES.dropdeck
+SHAPES.flatbed_brck = SHAPES.flatbed
+
 // Trailers made for a single cargo have bodies of their own.
 const OTHER: Shape = {
   body: () => (
@@ -250,13 +253,13 @@ const Wheels = ({ at, size = 4 }: { at: number[]; size?: number }) => (
   </>
 )
 
-function Trailer({ shape, r, axles, legs }: { shape: Shape; r: number; axles: number; legs: boolean }) {
+function Trailer({ shape, r, axles, legs, centred }: { shape: Shape; r: number; axles: number; legs: boolean; centred?: boolean }) {
   const { body, frame = plainFrame, legsTop = 29, wheels = rearWheels, wheelSize } = shape
   return (
     <>
       <path className="frame" d={frame(r)} />
       {legs && legsTop > 0 && <path className="frame" d={`M${r - (r === SHORT ? 20 : 28)} ${legsTop}h2.4V36.5h1.4V38h-5.2v-1.5h1.4z`} />}
-      <Wheels at={wheels(axles)} size={wheelSize} />
+      <Wheels at={centred ? range(0, axles - 1, 1).map((i) => (LEFT + r) / 2 + (i - (axles - 1) / 2) * 9) : wheels(axles)} size={wheelSize} />
       {body(r)}
     </>
   )
@@ -281,8 +284,19 @@ function LowboySet({ chain, axles }: { chain: string; axles: number }) {
   )
 }
 
-/** Front ends and axles of the trailers of a set from the first one, between them is always a dolly with one axle. */
-function trailersOf({ chain, axles }: Load): { r: number; axles: number }[] {
+type Placed = { r: number; axles: number; centred?: boolean }
+
+/** European sets have no dolly: the second trailer hangs on the first one, or has its axles in the middle. */
+const isEuropean = ({ chain, axles }: Load) => chain === 'b_double' || (chain === 'double' && axles > 3)
+
+/** Front ends and axles of the trailers of a set from the first one, between American ones is always a dolly with one axle. */
+function trailersOf(load: Load): Placed[] {
+  const { chain, axles } = load
+  if (isEuropean(load)) {
+    return chain === 'b_double'
+      ? [{ r: SHORT, axles: axles / 2 }, { r: FULL, axles: axles / 2 }]
+      : [{ r: FULL, axles: 3 }, { r: SHORT, axles: axles - 3, centred: true }]
+  }
   const short = { r: SHORT, axles: 1 }
   if (chain === 'double') return [short, short]
   if (chain === 'triple') return [short, short, short]
@@ -322,10 +336,10 @@ export default function TrailerPicture({ load }: { load: Load }) {
             {!first && (
               <>
                 <path className="frame" d={`M${t.r - 14} 29.8h9v1.4h${GAP + 8}v1.4H${t.r - 14}z`} />
-                <Wheels at={[t.r - 10]} />
+                {!isEuropean(load) && <Wheels at={[t.r - 10]} />}
               </>
             )}
-            <Trailer shape={shape} r={t.r} axles={t.axles} legs={first} />
+            <Trailer shape={shape} r={t.r} axles={t.axles} legs={first} centred={t.centred} />
           </g>
         )
       })}

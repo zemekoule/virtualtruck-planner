@@ -1,12 +1,12 @@
-//! Pictures of ATS cargo. They belong to the game, so they are read from its installation and never shipped with the planner.
+//! Pictures of cargo. They belong to the game, so they are read from its installation and never shipped with the planner.
 use crate::archive::{Archive, Image};
+use crate::freight::Game;
 use base64::{prelude::BASE64_STANDARD, Engine};
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 const DIR: &str = "material/ui/cargo_icons";
-const GAME: &str = "steamapps/common/American Truck Simulator";
 
 /// Data URLs of the pictures by cargo. A cargo without a picture, or one that cannot be read, is left out.
 pub fn read<'a>(game: &Path, cargo: impl Iterator<Item = &'a String>) -> BTreeMap<String, String> {
@@ -39,10 +39,14 @@ fn png(image: &Image) -> Option<Vec<u8>> {
 }
 
 /// The installation of the game in one of the Steam libraries.
-pub fn find_game(steam: &Path) -> Option<PathBuf> {
+pub fn find_game(steam: &Path, game: Game) -> Option<PathBuf> {
+    let folder = match game {
+        Game::Eut2 => "steamapps/common/Euro Truck Simulator 2",
+        Game::Ats => "steamapps/common/American Truck Simulator",
+    };
     let libraries = std::fs::read_to_string(steam.join("steamapps/libraryfolders.vdf")).ok()?;
     let path = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
-    let game = path.captures_iter(&libraries).map(|c| Path::new(&c[1]).join(GAME)).find(|g| g.join("base.scs").is_file());
+    let game = path.captures_iter(&libraries).map(|c| Path::new(&c[1]).join(folder)).find(|g| g.join("base.scs").is_file());
     game
 }
 
@@ -82,15 +86,16 @@ mod tests {
         let dir = temp("steam");
         let (steam, other) = (dir.join("steam"), dir.join("other"));
         std::fs::create_dir_all(steam.join("steamapps")).unwrap();
-        assert_eq!(find_game(&steam), None);
+        assert_eq!(find_game(&steam, Game::Ats), None);
         let libraries = format!("\"0\" {{ \"path\"\t\t\"{}\" }}\n\"1\" {{ \"path\"\t\t\"{}\" }}", steam.display(), other.display());
         std::fs::write(steam.join("steamapps/libraryfolders.vdf"), libraries).unwrap();
-        assert_eq!(find_game(&steam), None);
+        assert_eq!(find_game(&steam, Game::Ats), None);
         // Steam can leave the folder behind when the game moves to another library.
-        std::fs::create_dir_all(steam.join(GAME)).unwrap();
-        std::fs::create_dir_all(other.join(GAME)).unwrap();
-        std::fs::write(other.join(GAME).join("base.scs"), "").unwrap();
-        assert_eq!(find_game(&steam), Some(other.join(GAME)));
+        std::fs::create_dir_all(steam.join("steamapps/common/American Truck Simulator")).unwrap();
+        std::fs::create_dir_all(other.join("steamapps/common/American Truck Simulator")).unwrap();
+        std::fs::write(other.join("steamapps/common/American Truck Simulator").join("base.scs"), "").unwrap();
+        assert_eq!(find_game(&steam, Game::Ats), Some(other.join("steamapps/common/American Truck Simulator")));
+        assert_eq!(find_game(&steam, Game::Eut2), None);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

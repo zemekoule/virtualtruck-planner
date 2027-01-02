@@ -26,13 +26,13 @@ export type WriteItem =
 // `departureAt` and `arrivalAt` (game minutes) are what the player plans, the save only keeps the time of day of the departure.
 export type QueuedItem = WriteItem & { label: string; departureAt: number; arrivalAt: number }
 
-// ATS freight market. `id` of a company is `<company>.<city>`.
+// Freight market. `id` of a company is `<company>.<city>`.
 export type Place = { id: string; company: string; depot: string | null; city: string; state: string; discovered: boolean; slots: number; loaded: boolean; unloaded: boolean; hidden: boolean; deadEnd: boolean }
 export type OpenedFreightSave = { gameTime: number; savedAt: number; distances: number }
-export type Cargo = { id: string; name: string; bodies: string[]; carried: boolean; hidden: boolean }
-export type Target = Place & { km: number | null; exact: boolean }
+export type Cargo = { id: string; name: string; bodies: string[]; carried: boolean; namesake: boolean; hidden: boolean }
+export type Target = Place & { km: number | null; exact: boolean; ferryTime: number }
 export type Load = { variant: string; definition: string; body: string; chain: string | null; axles: number; units: number; mass: number }
 export type WrittenJobs = { folder: string; jobs: { km: number; expires: number }[] }
 export type NewJob = { source: string; target: string; cargo: string; variant: string; definition: string; urgency: number; km: number | null }
 // `km` of the job is only what the player typed, `shownKm` is what they saw when adding it.
-export type QueuedJob = { job: NewJob; from: Place; to: Place; cargo: string; load: Load; trailer: string; shownKm: number; estimated: boolean }
+export type QueuedJob = { job: NewJob; from: Place; to: Place; cargo: string; namesake: boolean; load: Load; trailer: string; shownKm: number; ferryTime: number; estimated: boolean }

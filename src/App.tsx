@@ -1,9 +1,10 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ReactNode, useEffect, useState } from 'react'
+import { Dispatch, ReactNode, SetStateAction, useEffect, useState } from 'react'
 import { call, OfferedLine, OpenedSave, QueuedItem, SaveEntry, Segment } from './api'
 import { byName, cityName, countryName } from './cities'
 import { clock, duration, nextDeparture, OFFER_DAYS, parseClock, weekday } from './format'
+import { Paths } from './paths'
 import RouteMap from './RouteMap'
 import Select, { Option } from './Select'
 import { levelOptions, Ranks, SKILLS } from './skills'
@@ -13,30 +14,14 @@ import WriteDialog from './WriteDialog'
 // The game adds a 15 min stop at every intermediate station (seen on the inserted Poznań line).
 const STOP_MINUTES = 15
 
-type Paths = { ets2Dir: string; db: string }
 type SavedRoute = { name: string; cities: string[]; ranks: Ranks }
 type Mode = 'offers' | 'segments' | 'search'
 type Tab = 'planner' | 'routes' | 'settings'
 type Kind = 'line' | 'tour'
 
-function loadPaths(): Paths | null {
-  try {
-    return JSON.parse(localStorage.getItem('paths') ?? 'null')
-  } catch {
-    return null
-  }
-}
+type Props = { hidden: boolean; gameSwitch: ReactNode; paths: Paths | null; setPaths: Dispatch<SetStateAction<Paths | null>> }
 
-function savePaths(paths: Paths) {
-  try {
-    localStorage.setItem('paths', JSON.stringify(paths))
-  } catch {
-    // Paths are a convenience only.
-  }
-}
-
-export default function App({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
-  const [paths, setPaths] = useState<Paths | null>(loadPaths)
+export default function App({ hidden, gameSwitch, paths, setPaths }: Props) {
   const [saves, setSaves] = useState<SaveEntry[]>([])
   const [savePath, setSavePath] = useState('')
   const [opened, setOpened] = useState<OpenedSave | null>(null)
@@ -82,20 +67,31 @@ export default function App({ hidden, gameSwitch }: { hidden: boolean; gameSwitc
   useEffect(() => {
     if (paths) return
     call<{ ets2Dir: string | null; db: string | null }>('default_paths')
-      .then((p) => setPaths({ ets2Dir: p.ets2Dir ?? '', db: p.db ?? '' }))
+      .then((p) => setPaths((typed) => typed ?? { ets2Dir: p.ets2Dir ?? '', db: p.db ?? '' }))
       .catch(fail)
   }, [paths])
 
+  // The folder can be changed from the trucks too, nothing may be left of the old one.
   useEffect(() => {
-    if (!paths?.ets2Dir) return
-    savePaths(paths)
+    setSaves([])
+    setSavePath('')
+  }, [paths?.ets2Dir])
+
+  useEffect(() => {
+    // Trucks may have written a save in the meantime.
+    if (hidden || !paths?.ets2Dir) return
+    let current = true
     call<SaveEntry[]>('list_saves', { ets2Dir: paths.ets2Dir })
       .then((list) => {
+        if (!current) return
         setSaves(list)
-        setSavePath((current) => (list.some((s) => s.path === current) ? current : (list[0]?.path ?? '')))
+        setSavePath((path) => (list.some((s) => s.path === path) ? path : (list[0]?.path ?? '')))
       })
-      .catch(fail)
-  }, [paths])
+      .catch((e) => current && fail(e))
+    return () => {
+      current = false
+    }
+  }, [paths, hidden])
 
   useEffect(() => {
     setOpened(null)

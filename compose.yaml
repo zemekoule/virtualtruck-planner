@@ -21,6 +21,10 @@ x-dev: &dev
       target: /ats-game
       read_only: true
     - type: bind
+      source: ${ETS2_GAME_DIR:-${HOME}/Library/Application Support/Steam/steamapps/common/Euro Truck Simulator 2}
+      target: /ets2-game
+      read_only: true
+    - type: bind
       source: ${LINES_DIR:-../linky}
       target: /data
     # Same file the macOS app uses, so routes saved during development stay available.
@@ -32,6 +36,7 @@ x-dev: &dev
     PLANNER_ETS2_DIR: /ets2
     PLANNER_ATS_DIR: /ats
     PLANNER_ATS_GAME_DIR: /ats-game
+    PLANNER_ETS2_GAME_DIR: /ets2-game
     PLANNER_DB: /data/eut2.jsonl
 
 services:

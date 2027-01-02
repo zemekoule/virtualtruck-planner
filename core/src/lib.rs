@@ -11,7 +11,7 @@ pub mod sii;
 pub mod tours;
 
 use distances::Distances;
-use freight::FreightSave;
+use freight::{FreightSave, Game};
 use lines::Segments;
 use tours::Tours;
 use serde::Deserialize;
@@ -27,11 +27,11 @@ use std::time::SystemTime;
 pub struct Planner {
     db: Mutex<Option<(PathBuf, SystemTime, Db)>>,
     /// Choosing a job takes several commands over one save, it is read again only after it changes.
-    freight: Mutex<Option<(PathBuf, [SystemTime; 2], Arc<FreightSave>)>>,
-    /// Held while the distance database is read, changed and stored.
+    freight: Mutex<Option<(Game, PathBuf, [SystemTime; 2], Arc<FreightSave>)>>,
+    /// Held while a distance database is read, changed and stored.
     distances: Mutex<()>,
-    /// Pictures of cargo by the folder of the game, reading them takes a while.
-    icons: Mutex<Option<(PathBuf, BTreeMap<String, String>)>>,
+    /// Pictures of cargo by the game and its folder, reading them takes a while.
+    icons: Mutex<Option<(Game, PathBuf, BTreeMap<String, String>)>>,
 }
 
 /// The line database, read as line segments and as tours.
@@ -111,7 +111,14 @@ struct DbArgs {
 }
 
 #[derive(Deserialize)]
+struct FreightSaveArgs {
+    game: Game,
+    save: PathBuf,
+}
+
+#[derive(Deserialize)]
 struct FreightArgs {
+    game: Game,
     save: PathBuf,
     #[serde(default)]
     source: String,
@@ -126,12 +133,14 @@ struct FreightArgs {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct IconsArgs {
+    game: Game,
     game_dir: PathBuf,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct FreightWriteArgs {
+    game: Game,
     save: PathBuf,
     /// The save the player planned with.
     saved_at: u64,
@@ -145,8 +154,8 @@ fn chosen(id: &str) -> Option<&str> {
     Some(id).filter(|id| !id.is_empty())
 }
 
-fn distances_path() -> Result<PathBuf, String> {
-    distances::default_path().ok_or_else(|| "Není kam ukládat vzdálenosti.".to_string())
+fn distances_path(game: Game) -> Result<PathBuf, String> {
+    distances::default_path(game).ok_or_else(|| "Není kam ukládat vzdálenosti.".to_string())
 }
 
 fn routes_path() -> Result<PathBuf, String> {
@@ -194,15 +203,16 @@ fn game_dir(variable: &str, folder: &str) -> Option<PathBuf> {
     })
 }
 
-fn ats_game_dir() -> Option<PathBuf> {
-    std::env::var("PLANNER_ATS_GAME_DIR").map(PathBuf::from).ok().or_else(|| icons::find_game(&dirs::data_dir()?.join("Steam")))
+fn install_dir(variable: &str, game: Game) -> Option<PathBuf> {
+    std::env::var(variable).map(PathBuf::from).ok().or_else(|| icons::find_game(&dirs::data_dir()?.join("Steam"), game))
 }
 
 pub fn default_paths() -> Value {
     json!({
         "ets2Dir": game_dir("PLANNER_ETS2_DIR", "Euro Truck Simulator 2"),
         "atsDir": game_dir("PLANNER_ATS_DIR", "American Truck Simulator"),
-        "atsGameDir": ats_game_dir(),
+        "ets2GameDir": install_dir("PLANNER_ETS2_GAME_DIR", Game::Eut2),
+        "atsGameDir": install_dir("PLANNER_ATS_GAME_DIR", Game::Ats),
         "db": std::env::var("PLANNER_DB").ok(),
     })
 }
@@ -284,75 +294,75 @@ impl Planner {
                 self.with_db(&a.db, |db| Ok(json!(db.tours.from(&a.city))))
             }
             "freight_open" => {
-                let a: SaveArgs = args(value)?;
-                let save = self.freight_save(&a.save)?;
-                let (_, known) = self.learn(&[(save.saved_at, save.offers())])?;
+                let a: FreightSaveArgs = args(value)?;
+                let save = self.freight_save(a.game, &a.save)?;
+                let (_, known) = self.learn(a.game, &[(save.saved_at, save.offers())])?;
                 Ok(json!({ "gameTime": save.game_time, "savedAt": save.saved_at, "distances": known }))
             }
             "freight_sources" => {
                 let a: FreightArgs = args(value)?;
-                let distances = Distances::load(&distances_path()?)?;
-                Ok(json!(self.freight_save(&a.save)?.sources(freight::data(), freight::roads(), &distances, a.skip)))
+                let distances = Distances::load(&distances_path(a.game)?)?;
+                Ok(json!(self.freight_save(a.game, &a.save)?.sources(freight::data(a.game), freight::roads(a.game), &distances, a.skip)))
             }
             "freight_cargo" => {
                 let a: FreightArgs = args(value)?;
-                let distances = Distances::load(&distances_path()?)?;
-                Ok(json!(self.freight_save(&a.save)?.cargo_from(freight::data(), freight::roads(), &distances, &a.source, chosen(&a.target), a.skip)))
+                let distances = Distances::load(&distances_path(a.game)?)?;
+                Ok(json!(self.freight_save(a.game, &a.save)?.cargo_from(freight::data(a.game), freight::roads(a.game), &distances, &a.source, chosen(&a.target), a.skip)))
             }
             "freight_targets" => {
                 let a: FreightArgs = args(value)?;
-                let distances = Distances::load(&distances_path()?)?;
-                Ok(json!(self.freight_save(&a.save)?.targets(freight::data(), freight::roads(), &distances, &a.source, chosen(&a.cargo), a.skip)))
+                let distances = Distances::load(&distances_path(a.game)?)?;
+                Ok(json!(self.freight_save(a.game, &a.save)?.targets(freight::data(a.game), freight::roads(a.game), &distances, &a.source, chosen(&a.cargo), a.skip)))
             }
             "freight_trailers" => {
                 let a: FreightArgs = args(value)?;
-                Ok(json!(self.freight_save(&a.save)?.loads(freight::data(), &a.source, &a.target, &a.cargo)))
+                Ok(json!(self.freight_save(a.game, &a.save)?.loads(freight::data(a.game), &a.source, &a.target, &a.cargo)))
             }
             "freight_write" => {
                 let a: FreightWriteArgs = args(value)?;
                 self.freight_write(&a)
             }
             "freight_learn" => {
-                let a: SaveArgs = args(value)?;
-                self.freight_learn(&a.save)
+                let a: FreightSaveArgs = args(value)?;
+                self.freight_learn(a.game, &a.save)
             }
             "cargo_icons" => {
                 let a: IconsArgs = args(value)?;
-                Ok(json!(self.cargo_icons(a.game_dir)))
+                Ok(json!(self.cargo_icons(a.game, a.game_dir)))
             }
             _ => Err(format!("Neznámý příkaz {cmd}.")),
         }
     }
 
-    fn cargo_icons(&self, dir: PathBuf) -> BTreeMap<String, String> {
+    fn cargo_icons(&self, game: Game, dir: PathBuf) -> BTreeMap<String, String> {
         let mut cached = self.icons.lock().unwrap();
-        if let Some((_, icons)) = cached.as_ref().filter(|(d, icons)| *d == dir && !icons.is_empty()) {
+        if let Some((_, _, icons)) = cached.as_ref().filter(|(g, d, icons)| *g == game && *d == dir && !icons.is_empty()) {
             return icons.clone();
         }
-        let icons = icons::read(&dir, freight::cargo_ids());
-        *cached = Some((dir, icons.clone()));
+        let icons = icons::read(&dir, freight::cargo_ids(game));
+        *cached = Some((game, dir, icons.clone()));
         icons
     }
 
-    fn freight_save(&self, dir: &Path) -> Result<Arc<FreightSave>, String> {
+    fn freight_save(&self, game: Game, dir: &Path) -> Result<Arc<FreightSave>, String> {
         let modified = |file: &str| {
             let path = dir.join(file);
             std::fs::metadata(&path).and_then(|m| m.modified()).map_err(|e| format!("{} nejde přečíst: {e}", path.display()))
         };
         let modified = [modified("game.sii")?, modified("info.sii")?];
         let mut cached = self.freight.lock().unwrap();
-        if let Some((_, _, save)) = cached.as_ref().filter(|(d, t, _)| d == dir && *t == modified) {
+        if let Some((_, _, _, save)) = cached.as_ref().filter(|(g, d, t, _)| *g == game && d == dir && *t == modified) {
             return Ok(save.clone());
         }
-        let save = Arc::new(freight::open(dir)?);
-        *cached = Some((dir.to_path_buf(), modified, save.clone()));
+        let save = Arc::new(freight::open(dir, game)?);
+        *cached = Some((game, dir.to_path_buf(), modified, save.clone()));
         Ok(save)
     }
 
     /// Adds the distances of the saves to the database; returns how many it had and how many it has.
-    fn learn(&self, offers: &[(u64, &[freight::Offer])]) -> Result<(usize, usize), String> {
+    fn learn(&self, game: Game, offers: &[(u64, &[freight::Offer])]) -> Result<(usize, usize), String> {
         let _lock = self.distances.lock().unwrap();
-        let path = distances_path()?;
+        let path = distances_path(game)?;
         let mut distances = Distances::load(&path)?;
         let before = distances.len();
         let mut changed = false;
@@ -365,7 +375,7 @@ impl Planner {
         Ok((before, distances.len()))
     }
 
-    fn freight_learn(&self, save: &Path) -> Result<Value, String> {
+    fn freight_learn(&self, game: Game, save: &Path) -> Result<Value, String> {
         let dir = save.parent().ok_or("Neplatná složka savu.")?;
         let folders: Vec<PathBuf> = std::fs::read_dir(dir)
             .map_err(|e| format!("{} nejde přečíst: {e}", dir.display()))?
@@ -374,21 +384,21 @@ impl Planner {
             .filter(|p| p.join("game.sii").is_file())
             .collect();
         // Only the offers are kept, the texts of all the saves would take hundreds of megabytes.
-        let saves: Vec<_> = folders.iter().filter_map(|f| freight::open(f).ok()).map(|s| (s.saved_at, s.into_offers())).collect();
-        let (before, total) = self.learn(&saves.iter().map(|(t, o)| (*t, o.as_slice())).collect::<Vec<_>>())?;
+        let saves: Vec<_> = folders.iter().filter_map(|f| freight::open(f, game).ok()).map(|s| (s.saved_at, s.into_offers())).collect();
+        let (before, total) = self.learn(game, &saves.iter().map(|(t, o)| (*t, o.as_slice())).collect::<Vec<_>>())?;
         Ok(json!({ "added": total - before, "total": total, "saves": saves.len(), "unreadable": folders.len() - saves.len() }))
     }
 
     fn freight_write(&self, a: &FreightWriteArgs) -> Result<Value, String> {
-        let save = self.freight_save(&a.save)?;
+        let save = self.freight_save(a.game, &a.save)?;
         if (save.saved_at, save.game_time) != (a.saved_at, a.game_time) {
             return Err("Save se mezitím změnil, naplánuj zakázky znovu.".into());
         }
         let _lock = self.distances.lock().unwrap();
-        let path = distances_path()?;
+        let path = distances_path(a.game)?;
         let mut distances = Distances::load(&path)?;
         distances.learn(save.offers(), save.saved_at);
-        let written = save.with_jobs(freight::data(), freight::roads(), &distances, &a.jobs)?;
+        let written = save.with_jobs(freight::data(a.game), freight::roads(a.game), &distances, &a.jobs)?;
         // Noted before the save exists, otherwise a failure here would leave distances that look like the game's own.
         for (job, w) in a.jobs.iter().zip(&written.jobs) {
             if distances.get(&job.source, &job.target).is_none_or(|known| known.km != w.km) {
@@ -451,7 +461,7 @@ mod tests {
         std::fs::write(dir.join("game.sii"), "SiiNunit\n{\neconomy : _e {\n game_time: 1000\n}\n}\n").unwrap();
         std::fs::write(dir.join("info.sii"), "SiiNunit\n{\nsave_container : _s {\n name: \"\"\n file_time: 70\n}\n}\n").unwrap();
         let write = |saved_at, game_time| {
-            let args = json!({ "save": dir, "savedAt": saved_at, "gameTime": game_time, "jobs": [], "name": "x" });
+            let args = json!({ "game": "ats", "save": dir, "savedAt": saved_at, "gameTime": game_time, "jobs": [], "name": "x" });
             Planner::default().call("freight_write", args).unwrap_err()
         };
         assert_eq!(write(70, 1000), "Není co zapsat.");

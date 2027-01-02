@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Writes core/data/ats-freight.json: what ATS companies ship and accept, cargo, trailers and state weight limits.
+"""Writes core/data/<game>-freight.json: what the companies ship and accept, cargo, trailers and weight limits of states.
 
-Usage: extract-freight.py <ATS install dir>
+Usage: extract-freight.py <ats|eut2> <install dir>
 Rerun after a game update or a new DLC, together with extract-roads.mjs.
 """
 import json
@@ -63,11 +63,19 @@ def after_dot(name):
     return name.split('.', 1)[1]
 
 
-install = Path(sys.argv[1])
+game, install = sys.argv[1], Path(sys.argv[2])
 defs = Definitions(install)
 locale, czech = Archive(install / 'locale.scs'), {}
 for name in sorted(locale.listing('locale/cs_cz')[1], key=lambda n: 'override' in n):
     czech.update(re.findall(r'key\[\]:\s*"([^"]*)"\s*val\[\]:\s*"([^"]*)"', locale.read(f'locale/cs_cz/{name}').decode()))
+
+
+
+def czech_name(body, key='name'):
+    # ATS states and cities stay as the player knows them from the map.
+    localized = value(body, f'{key}_localized') if game == 'eut2' else None
+    return czech.get((localized or '').strip('@')) or value(body, key)
+
 
 cargo = {after_dot(name): {
     'name': czech.get(value(body, 'name').strip('@'), value(body, 'name')),
@@ -128,13 +136,13 @@ trailers = [
 ]
 
 used = {city for c in companies.values() for city in c['cities']}
-cities = {after_dot(name): {'name': value(body, 'city_name'), 'country': value(body, 'country')} for name, body, _ in defs.units('def/city', 'city_data')}
+cities = {after_dot(name): {'name': czech_name(body, 'city_name'), 'country': value(body, 'country').lower()} for name, body, _ in defs.units('def/city', 'city_data')}
 countries = {
-    name.split('.')[-1]: {'name': value(body, 'name'), 'massLimits': [float(m) for m in values(body, 'mass_limit_per_axle_count')]}
+    name.split('.')[-1]: {'name': czech_name(body), 'massLimits': [float(m) for m in values(body, 'mass_limit_per_axle_count')]}
     for name, body, _ in defs.units('def/country', 'country_data')
 }
 
-target = Path(__file__).resolve().parent.parent / 'core/data/ats-freight.json'
+target = Path(__file__).resolve().parent.parent / f'core/data/{game}-freight.json'
 target.write_text(json.dumps({
     'companies': companies,
     'cities': {t: c for t, c in sorted(cities.items()) if t in used},

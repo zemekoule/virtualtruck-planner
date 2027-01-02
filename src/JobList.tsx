@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import { QueuedJob, WrittenJobs } from './api'
 import { EditIcon } from './icons'
 import TrailerDialog from './TrailerDialog'
-import { clock, companyName, dayCount, jobDays, miles, URGENCY, weekday } from './format'
+import { clock, companyName, dayCount, duration, jobDays, URGENCY, weekday } from './format'
+import { Game, UNITS } from './units'
 
 type Props = {
+  game: Game
   jobs: QueuedJob[]
   gameTime: number
   /** Pictures of cargo by its id, empty without the game. */
@@ -16,7 +18,8 @@ type Props = {
 }
 
 /** Planned jobs in the order they are to be driven. */
-export default function JobList({ jobs, gameTime, icons, written, editing, onEdit, onRemove }: Props) {
+export default function JobList({ game, jobs, gameTime, icons, written, editing, onEdit, onRemove }: Props) {
+  const { distance, unit } = UNITS[game]
   const [trailer, setTrailer] = useState<QueuedJob | null>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
 
@@ -31,7 +34,7 @@ export default function JobList({ jobs, gameTime, icons, written, editing, onEdi
       <ul className="stops">
         {jobs.map((q, i) => {
           const done = written?.jobs[i]
-          const until = done?.expires ?? gameTime + jobDays(jobs.slice(0, i).map((j) => j.shownKm)) * 1440
+          const until = done?.expires ?? gameTime + jobDays(jobs.slice(0, i)) * 1440
           return (
             <li key={i} className={i === editing ? 'editing' : undefined}>
               <span className="step">{i + 1}</span>
@@ -41,7 +44,9 @@ export default function JobList({ jobs, gameTime, icons, written, editing, onEdi
                   {companyName(q.from)} → {companyName(q.to)}
                 </div>
                 <div className="muted small">
-                  {q.cargo} · {done ? miles(done.km) : `${q.estimated ? 'asi ' : ''}${miles(q.shownKm)}`} mil
+                  {q.cargo}
+                  {q.namesake && !icons[q.job.cargo] && ` (${q.job.cargo})`} · {done ? distance(done.km) : `${q.estimated ? 'asi ' : ''}${distance(q.shownKm)}`} {unit}
+                  {q.ferryTime > 0 && ` · trajekt ${duration(q.ferryTime)}`}
                 </div>
                 <div className="small">
                   <button
