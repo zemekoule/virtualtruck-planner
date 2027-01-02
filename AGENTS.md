@@ -1,7 +1,7 @@
 # VirtualTruck Planner
 
 Desktopový plánovač autobusových linek a zájezdů pro **Euro Truck Simulator 2**
-a nákladních zakázek pro **American Truck Simulator**.
+a nákladních zakázek pro **ETS2** i **American Truck Simulator**.
 Vývojové UI běží i v prohlížeči. [README](README.md) popisuje použití a vývoj.
 Všechny cesty jsou relativní k tomuto repozitáři. K běžnému vývoji nepotřebuješ
 další repozitář.
@@ -36,7 +36,8 @@ službám, tedy i `server`. Vývojové nástroje jsou v [Dockerfile](Dockerfile)
 | `LINES_DIR` | Skutečná databáze linek | `PLANNER_DB` | Kopie adresáře s `eut2.jsonl` |
 | `ATS_DIR` | Skutečné profily ATS | `PLANNER_ATS_DIR` | Izolovaná kopie profilů |
 | `ATS_GAME_DIR` | Nainstalovaná ATS, jen pro čtení | `PLANNER_ATS_GAME_DIR` | Stačí výchozí, bez hry prázdná složka |
-| `ROUTES_DIR` | Trasy a vzdálenosti aplikace pro macOS | `PLANNER_ROUTES` | Kopie adresáře s `routes.json` a `ats-distances.json` |
+| `ETS2_GAME_DIR` | Nainstalovaná ETS2, jen pro čtení | `PLANNER_ETS2_GAME_DIR` | Stačí výchozí, bez hry prázdná složka |
+| `ROUTES_DIR` | Trasy a vzdálenosti aplikace pro macOS | `PLANNER_ROUTES` | Kopie adresáře s `routes.json`, `ats-distances.json` a `eut2-distances.json` |
 
 **Před každým příkazem `docker compose` včetně `run --rm server cargo test`
 nastav `ETS2_DIR`, `LINES_DIR`, `ATS_DIR` a `ROUTES_DIR` na izolované kopie nebo syntetická data.**
@@ -95,9 +96,10 @@ a JSON (viz README). Při změně portu uprav i `ALLOWED_ORIGINS`. Tento server 
 - Uložení [trasy](core/src/routes.rs) z nabídky hry může rozšířit JSONL
   přes `saveRoute` a `refreshDb`. I tento krok vyžaduje izolovaná data.
 
-## Nákladní zakázky v ATS
+## Nákladní zakázky
 
-- Pravidla v [freight.rs](core/src/freight.rs) popisují [zakázky](docs/freight-jobs.md).
+- Pravidla v [freight.rs](core/src/freight.rs) popisují [zakázky](docs/freight-jobs.md) a jsou pro obě hry
+  stejná, liší se data. Změnu ověř na obou hrách.
   Kombinaci, kterou hra nemá, musí odmítnout i samotný zápis, ne jen výběr v UI.
 - `core/data/` je vygenerované, ručně ho neupravuj. Po změně nástroje nebo hry
   porovnej pravidla s nabídkami hry ve výslovně povolené kopii savu.
@@ -118,9 +120,9 @@ a JSON (viz README). Při změně portu uprav i `ALLOWED_ORIGINS`. Tento server 
   obnovy v README vyžaduje výstup parseru TruckSim Maps pro Evropu, Node ≥ 24
   pro parser a Python 3 pro [mapu](tools/extract-map.py) a [památky](tools/extract-viewpoints.py).
   Ověř stejné měřítko a vazby na `cities.json` a `city_countries.json`.
-- **V ATS planner zapisuje jen nákladní zakázky, v ETS2 jen autobusy.** Přijetí
-  obecné hlavičky SII neověřuje hru. Autobusový sběr, mapu ani časové předpoklady
-  ETS2 na ATS nepoužívej a pravidla nákladů z ATS nepřenášej na ETS2 bez ověření.
+- **V ATS planner zapisuje jen nákladní zakázky, v ETS2 zakázky i autobusy.** Přijetí
+  obecné hlavičky SII neověřuje hru, zakázku do savu druhé hry odmítne až kontrola firem.
+  Autobusový sběr, mapu ani časové předpoklady ETS2 na ATS nepoužívej.
 - Planner používá `decrypt_truck` jako knihovnu. Webová aplikace VirtualTruck (neveřejný repozitář)
   volá samostatné CLI téhož projektu s pevně určenou verzí. Změny `sii.rs`
   se v aplikaci přímo neprojeví. Při změně verze knihovny v `Cargo.lock`

@@ -531,7 +531,23 @@ button.danger {
   list-style: none;
 }
 
+.select .picture {
+  flex: none;
+  width: 43px;
+  height: 34px;
+}
+
+.select-button .picture {
+  width: 25px;
+  height: 20px;
+  margin-right: 8px;
+  vertical-align: middle;
+}
+
 .select-pop li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 8px;
   border-radius: 5px;
   cursor: pointer;

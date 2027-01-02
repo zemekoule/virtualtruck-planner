@@ -1,6 +1,9 @@
 import { ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 
-export type Option = { value: string; label: string; hint?: string; icons?: ReactNode }
+/** An empty `picture` keeps its place in a list where the others have one. */
+export type Option = { value: string; label: string; hint?: string; icons?: ReactNode; picture?: string }
+
+const Picture = ({ src }: { src: string }) => (src ? <img className="picture" src={src} alt="" /> : <span className="picture" />)
 
 const fold = (text: string) =>
   text
@@ -88,6 +91,7 @@ export default function Select({
       <button type="button" className="select-button" onClick={toggle}>
         {selected ? (
           <span>
+            {selected.picture && <Picture src={selected.picture} />}
             {selected.label} {selected.icons} {selected.hint && <span className="muted">{selected.hint}</span>}
           </span>
         ) : (
@@ -126,7 +130,10 @@ export default function Select({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => pick(o)}
               >
-                {o.label} {o.icons} {o.hint && <span className="muted small">{o.hint}</span>}
+                {o.picture !== undefined && <Picture src={o.picture} />}
+                <span>
+                  {o.label} {o.icons} {o.hint && <span className="muted small">{o.hint}</span>}
+                </span>
               </li>
             ))}
             {shown.length === 0 && <li className="muted small none">Nic nenalezeno</li>}

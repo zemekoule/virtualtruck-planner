@@ -1,23 +1,23 @@
 import { isTauri } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
-import { ReactNode, useEffect, useRef, useState } from 'react'
+import { Dispatch, ReactNode, SetStateAction, useEffect, useRef, useState } from 'react'
 import { call, Cargo, Load, NewJob, OpenedFreightSave, Place, QueuedJob, SaveEntry, Target, WrittenJobs } from './api'
-import { clock, companyName, dayCount, jobDays, KM_PER_MILE, miles, URGENCY, weekday } from './format'
+import { clock, companyName, dayCount, duration, jobDays, URGENCY, weekday } from './format'
 import FreightWriteDialog from './FreightWriteDialog'
+import { Game, UNITS } from './units'
 import { CarriedIcon, LoadedIcon, UnloadedIcon } from './icons'
 import JobList from './JobList'
 import Toggle from './Toggle'
+import { Paths } from './paths'
 import Select from './Select'
 import { bodyName, trailerLabels } from './trailers'
-
-// 10 000 km, the most the core writes (MAX_DISTANCE_KM in core/src/freight.rs).
-const MAX_MILES = 6213
-const pounds = (kg: number) => `${Math.round(kg * 2.20462).toLocaleString('cs')} lb`
 
 type Tab = 'planner' | 'settings'
 type Learned = { added: number; total: number; saves: number; unreadable: number }
 
-type DirKey = 'atsDir' | 'atsGameDir'
+type DirKey = 'ets2GameDir' | 'atsDir' | 'atsGameDir'
+
+const INSTALL_DIR: Record<Game, DirKey> = { eut2: 'ets2GameDir', ats: 'atsGameDir' }
 
 function loadDir(key: DirKey): string | null {
   try {
@@ -52,12 +52,23 @@ function cityOptions(places: Place[], hint: (first: Place) => string) {
 }
 // A profile can exist both locally and in Steam Cloud under one name.
 const profileName = (s: SaveEntry) => (s.path.includes('steam_profiles') ? `${s.profile} (Steam)` : s.profile)
-const distanceText = (t: Target) => (t.km === null ? 'vzdálenost neznáme' : `${t.exact ? '' : 'asi '}${miles(t.km)} mil`)
 
-export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameSwitch: ReactNode }) {
+type Props = {
+  game: Game
+  hidden: boolean
+  gameSwitch: ReactNode
+  /** ETS2 keeps its folder together with the buses. */
+  shared?: { paths: Paths | null; setPaths: Dispatch<SetStateAction<Paths | null>> }
+}
+
+export default function Freight({ game, hidden, gameSwitch, shared }: Props) {
+  const { distance, unit, unitName, maxDistance, mass, zone, km: toKm } = UNITS[game]
+  const distanceText = (t: Target) => (t.km === null ? 'vzdálenost neznáme' : `${t.exact ? '' : 'asi '}${distance(t.km)} ${unit}${t.ferryTime ? ', trajekt' : ''}`)
   // null until the default folder is known, an emptied field stays empty.
-  const [dir, setDir] = useState(() => loadDir('atsDir'))
-  const [gameDir, setGameDir] = useState(() => loadDir('atsGameDir'))
+  const [ownDir, setOwnDir] = useState(() => loadDir('atsDir'))
+  const dir = shared ? (shared.paths?.ets2Dir ?? null) : ownDir
+  const setDir = (dir: string) => (shared ? shared.setPaths({ db: shared.paths?.db ?? '', ets2Dir: dir }) : setOwnDir(dir))
+  const [gameDir, setGameDir] = useState(() => loadDir(INSTALL_DIR[game]))
   // The pictures of cargo and the folder they were read from.
   const [pictures, setPictures] = useState<{ dir: string; icons: Record<string, string> } | null>(null)
   const [saves, setSaves] = useState<SaveEntry[]>([])
@@ -74,8 +85,8 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const [loads, setLoads] = useState<Load[]>([])
   const [trailer, setTrailer] = useState('')
   const [urgency, setUrgency] = useState(0)
-  // Miles typed by the player instead of the known or estimated ones.
-  const [typedMiles, setTypedMiles] = useState<string | null>(null)
+  // The distance typed by the player instead of the known or estimated one.
+  const [typedDistance, setTypedDistance] = useState<string | null>(null)
   const [queue, setQueue] = useState<QueuedJob[]>([])
   // The queued job loaded back into the form.
   const [editing, setEditing] = useState<number | null>(null)
@@ -132,22 +143,23 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
   useEffect(() => {
     if (dir !== null && gameDir !== null) return
-    call<{ atsDir: string | null; atsGameDir: string | null }>('default_paths')
+    call<Record<DirKey | 'ets2Dir' | 'db', string | null>>('default_paths')
       .then((p) => {
-        setDir((d) => d ?? p.atsDir ?? '')
-        setGameDir((d) => d ?? p.atsGameDir ?? '')
+        if (shared) shared.setPaths((typed) => typed ?? { ets2Dir: p.ets2Dir ?? '', db: p.db ?? '' })
+        else setOwnDir((typed) => typed ?? p.atsDir ?? '')
+        setGameDir((d) => d ?? p[INSTALL_DIR[game]] ?? '')
       })
       .catch(fail)
   }, [dir, gameDir])
 
   // Only a folder typed by the player is kept, the game found by the planner can move.
   const chooseGameDir = (dir: string) => {
-    storeDir('atsGameDir', dir)
+    storeDir(INSTALL_DIR[game], dir)
     setGameDir(dir)
   }
 
   const icons = pictures && pictures.dir === gameDir ? pictures.icons : null
-  const showsIcons = queue.length > 0 || tab === 'settings'
+  const showsIcons = !!source || queue.length > 0 || tab === 'settings'
 
   // Reading the pictures would hold up the saves, so it waits until they are to be seen. Everything works without them.
   useEffect(() => {
@@ -157,7 +169,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     // The folder may be just being typed.
     const wait = setTimeout(
       () =>
-        call<Record<string, string>>('cargo_icons', { gameDir })
+        call<Record<string, string>>('cargo_icons', { game, gameDir })
           .catch(() => ({}))
           .then((found) => current && setPictures({ dir: gameDir, icons: found })),
       tab === 'settings' ? 500 : 0,
@@ -169,8 +181,15 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   }, [showsIcons, gameDir, tab])
 
   useEffect(() => {
-    if (dir === null) return
-    storeDir('atsDir', dir)
+    if (dir !== null && !shared) storeDir('atsDir', dir)
+    // The folder can be changed from the buses too, nothing may be left of the old one.
+    setSaves([])
+    setSavePath('')
+  }, [dir])
+
+  useEffect(() => {
+    // The other window of the game may have written a save in the meantime.
+    if (hidden || dir === null) return
     let current = true
     call<SaveEntry[]>('list_saves', { ets2Dir: dir })
       .then((list) => {
@@ -182,7 +201,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     return () => {
       current = false
     }
-  }, [dir])
+  }, [dir, hidden])
 
   /** Loads what a choice needs; the answer is dropped when the choice has changed. */
   const fetchFor = (task: (wanted: () => boolean) => Promise<void>) => {
@@ -199,7 +218,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const clearTarget = () => {
     setTargetCity('')
     setTarget('')
-    setTypedMiles(null)
+    setTypedDistance(null)
   }
 
   const resetPlan = () => {
@@ -219,14 +238,14 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     resetPlan()
     if (!savePath) return
     return fetchFor(async (wanted) => {
-      const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
+      const save = await call<OpenedFreightSave>('freight_open', { game, save: savePath })
       if (wanted()) setOpened(save)
     })
   }, [savePath])
 
   // A save rewritten in place is another save: the plan was made for the old one. Tells whether that happened.
   const followSave = async (wanted = () => true) => {
-    const save = await call<OpenedFreightSave>('freight_open', { save: savePath })
+    const save = await call<OpenedFreightSave>('freight_open', { game, save: savePath })
     const before = latest.current.opened
     if (!wanted() || latest.current.savePath !== savePath) return false
     if (before && save.savedAt === before.savedAt && save.gameTime === before.gameTime) return false
@@ -312,7 +331,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const chooseTarget = (id: string) => {
     setError('')
     setTarget(id)
-    setTypedMiles(null)
+    setTypedDistance(null)
   }
 
   const shownTarget = useRef({ id: target, city: targetCity })
@@ -326,7 +345,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       return
     }
     return fetchFor(async (wanted) => {
-      const list = await call<Place[]>('freight_sources', { save: savePath, ...skip })
+      const list = await call<Place[]>('freight_sources', { game, save: savePath, ...skip })
       if (wanted()) setSources(list.sort((a, b) => placeName(a).localeCompare(placeName(b), 'cs')))
     })
   }, [opened, distancesRevision, hideVisited, hideCarried])
@@ -338,7 +357,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       return
     }
     return fetchFor(async (wanted) => {
-      const list = await call<Cargo[]>('freight_cargo', { save: savePath, source, target, ...skip })
+      const list = await call<Cargo[]>('freight_cargo', { game, save: savePath, source, target, ...skip })
       if (!wanted()) return
       setCargoes(byName(list))
       setCargo((c) => (list.some((g) => g.id === c) ? c : ''))
@@ -351,7 +370,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       return
     }
     return fetchFor(async (wanted) => {
-      const list = await call<Target[]>('freight_targets', { save: savePath, source, cargo, ...skip })
+      const list = await call<Target[]>('freight_targets', { game, save: savePath, source, cargo, ...skip })
       if (!wanted()) return
       setTargets(byDistance(list))
       // The player may have chosen the target while the list was on its way.
@@ -365,7 +384,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     setTrailer('')
     if (!source || !cargo || !target) return
     return fetchFor(async (wanted) => {
-      const list = await call<Load[]>('freight_trailers', { save: savePath, source, target, cargo })
+      const list = await call<Load[]>('freight_trailers', { game, save: savePath, source, target, cargo })
       if (!wanted()) return
       const edited = editedTrailer.current
       editedTrailer.current = null
@@ -376,14 +395,15 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     })
   }, [savePath, source, cargo, target, formRevision])
 
-  // Planned jobs without a distance of the player's follow what the game knows by now, the save gets it too.
+  // Planned jobs follow what the game knows by now, the save gets it too; a distance of the player's stays.
   const refreshQueue = async (wanted: () => boolean) => {
     const fresh = await Promise.all(
       queue.map(async (q) => {
-        if (q.job.km !== null) return q
-        const list = await call<Target[]>('freight_targets', { save: savePath, source: q.job.source, cargo: q.job.cargo })
+        const list = await call<Target[]>('freight_targets', { game, save: savePath, source: q.job.source, cargo: q.job.cargo })
         const now = list.find((t) => t.id === q.job.target)
-        return now && now.km !== null ? { ...q, shownKm: now.km, estimated: !now.exact } : q
+        if (!now) return q
+        if (q.job.km !== null) return { ...q, ferryTime: now.ferryTime }
+        return now.km !== null ? { ...q, shownKm: now.km, ferryTime: now.ferryTime, estimated: !now.exact } : q
       }),
     )
     // Jobs may have been changed in the meantime.
@@ -397,7 +417,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const learn = () =>
     run(async () => {
       setLearned(null)
-      setLearned(await call<Learned>('freight_learn', { save: savePath }))
+      setLearned(await call<Learned>('freight_learn', { game, save: savePath }))
       setDistancesRevision((r) => r + 1)
     })
 
@@ -405,23 +425,33 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const from = sources.find((p) => p.id === source)
   const to = targets.find((p) => p.id === target)
   const load = trailer === '' ? undefined : loads[+trailer]
-  const labels = trailerLabels(loads)
-  const cargoName = cargoes.find((c) => c.id === cargo)?.name ?? ''
-  // The same name can be two cargoes, loose and in a container for example.
-  const cargoHint = (c: Cargo) => (cargoes.filter((o) => o.name === c.name).length > 1 ? bodyName(c.bodies[0]) : undefined)
+  const labels = trailerLabels(loads, game)
+  const goods = cargoes.find((c) => c.id === cargo)
+  const cargoName = goods?.name ?? ''
+  // The same name can be two cargoes, loose and in a container for example, or several kinds of cars told apart by their pictures.
+  const cargoHint = (c: Cargo) => {
+    const namesakes = cargoes.filter((o) => o.name === c.name)
+    if (namesakes.length < 2) return undefined
+    const body = bodyName(c.bodies[0])
+    if (namesakes.filter((o) => bodyName(o.bodies[0]) === body).length < 2) return body
+    return !icons || icons[c.id] ? undefined : c.id
+  }
+  const cargoPicture = (c: Cargo) => (icons && Object.keys(icons).length ? (icons[c.id] ?? '') : undefined)
 
-  const typed = typedMiles === null ? null : /^\d{1,4}$/.test(typedMiles) && +typedMiles > 0 && +typedMiles <= MAX_MILES ? Math.round(+typedMiles * KM_PER_MILE) : NaN
+  const typed = typedDistance === null ? null : /^\d{1,5}$/.test(typedDistance) && +typedDistance > 0 && +typedDistance <= maxDistance ? toKm(+typedDistance) : NaN
   const km = typed ?? to?.km ?? null
   const item: QueuedJob | null =
-    from && to && cargoName && load && km !== null && !Number.isNaN(km)
+    from && to && goods && load && km !== null && !Number.isNaN(km)
       ? {
           job: { source, target, cargo, variant: load.variant, definition: load.definition, urgency, km: typed },
           from,
           to,
-          cargo: cargoName,
+          cargo: goods.name,
+          namesake: goods.namesake,
           load,
           trailer: labels[+trailer],
           shownKm: km,
+          ferryTime: to.ferryTime,
           estimated: typed === null && !to.exact,
         }
       : null
@@ -429,13 +459,13 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
   const nearestText = (p: Place) => {
     const there = targets.filter((t) => cityOf(t.id) === cityOf(p.id) && !t.hidden)
     if (!there.length) return ''
-    return there.length > 1 && there[0].km !== null ? `od ${miles(there[0].km)} mil` : distanceText(there[0])
+    return there.length > 1 && there[0].km !== null ? `od ${distance(there[0].km)} ${unit}` : distanceText(there[0])
   }
   const isFull = (p: Place) => queue.filter((q, i) => i !== editing && q.job.source === p.id).length >= p.slots
   const full = !!from && isFull(from)
   const last = queue[queue.length - 1]?.to
   const follows = (p: Place) => !!last && cityOf(p.id) === cityOf(last.id)
-  const planned = queue.reduce((sum, q) => sum + miles(q.shownKm), 0)
+  const planned = queue.reduce((sum, q) => sum + distance(q.shownKm), 0)
 
   // The next job starts where the last one ends, when the company there has something to ship.
   const continueFrom = (place: Place | undefined) => {
@@ -479,11 +509,11 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
     setTargetCity(cityOf(job.target))
     setTarget(job.target)
     setUrgency(job.urgency)
-    setTypedMiles(job.km === null ? null : String(miles(job.km)))
+    setTypedDistance(job.km === null ? null : String(distance(job.km)))
     setFormRevision((r) => r + 1)
   }
 
-  const days = jobDays(queue.slice(0, editing ?? queue.length).map((q) => q.shownKm))
+  const days = jobDays(queue.slice(0, editing ?? queue.length))
   const defaultName = queue.map((q) => `${q.from.city} - ${q.to.city}`).join(' + ')
 
   const write = () =>
@@ -492,6 +522,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
       try {
         setWritten(
           await call<WrittenJobs>('freight_write', {
+            game,
             save: savePath,
             savedAt: opened?.savedAt,
             gameTime: opened?.gameTime,
@@ -563,7 +594,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
               {opened && (
                 <>
                   <p className="muted small">
-                    Herní čas savu: {weekday(opened.gameTime)} {clock(opened.gameTime % 1440)} (MDT)
+                    Herní čas savu: {weekday(opened.gameTime)} {clock(opened.gameTime % 1440)} ({zone})
                   </p>
                   <div className="toggles">
                     <Toggle on={hideVisited} onChange={setHideVisited}>
@@ -613,7 +644,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                           placeholder="Libovolný náklad"
                           options={cargoes
                             .filter((c) => !c.hidden || c.id === cargo)
-                            .map((c) => ({ value: c.id, label: c.name, icons: c.carried && <CarriedIcon />, hint: cargoHint(c) }))}
+                            .map((c) => ({ value: c.id, label: c.name, icons: c.carried && <CarriedIcon />, hint: cargoHint(c), picture: cargoPicture(c) }))}
                         />
                       </label>
                       <label>
@@ -651,7 +682,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                         <Select
                           value={trailer}
                           onChange={setTrailer}
-                          options={loads.map((l, i) => ({ value: String(i), label: labels[i], hint: pounds(l.mass) }))}
+                          options={loads.map((l, i) => ({ value: String(i), label: labels[i], hint: mass(l.mass) }))}
                         />
                       </label>
                       <label>
@@ -659,29 +690,30 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                         <Select value={String(urgency)} onChange={(v) => setUrgency(+v)} options={URGENCY.map((label, i) => ({ value: String(i), label }))} />
                       </label>
                       <label>
-                        Vzdálenost v mílích
+                        Vzdálenost v {unitName}
                         <input
                           inputMode="numeric"
-                          value={typedMiles ?? (to.km === null ? '' : miles(to.km))}
-                          onChange={(e) => setTypedMiles(e.target.value)}
+                          value={typedDistance ?? (to.km === null ? '' : distance(to.km))}
+                          onChange={(e) => setTypedDistance(e.target.value)}
                         />
                       </label>
-                      {Number.isNaN(typed) && <p className="warn small">Zadej celé číslo od 1 do {MAX_MILES}.</p>}
+                      {Number.isNaN(typed) && <p className="warn small">Zadej celé číslo od 1 do {maxDistance}.</p>}
                       <p className="muted small">
                         {to.km === null
                           ? 'Tuhle vzdálenost neznáme a z mapy ji nejde spočítat, zadej ji ručně.'
-                          : typedMiles !== null
-                            ? `Upraveno ručně. ${to.exact ? 'Podle hry' : 'Odhad z mapy'} je to ${miles(to.km)} mil.`
+                          : typedDistance !== null
+                            ? `Upraveno ručně. ${to.exact ? 'Podle hry' : 'Odhad z mapy'} je to ${distance(to.km)} ${unit}.`
                             : to.exact
                               ? 'Vzdálenost spočítala hra.'
                               : 'Odhad z mapy.'}{' '}
-                        {typedMiles !== null && to.km !== null ? (
-                          <button className="link" onClick={() => setTypedMiles(null)}>
+                        {typedDistance !== null && to.km !== null ? (
+                          <button className="link" onClick={() => setTypedDistance(null)}>
                             vrátit
                           </button>
                         ) : (
                           'Hra podle ní počítá odměnu.'
                         )}
+                        {to.ferryTime > 0 && ` Cestou je trajekt${to.exact ? '' : ' (podle odhadu)'}, ${duration(to.ferryTime)}. Do vzdálenosti se nepočítá.`}
                       </p>
                     </>
                   )}
@@ -707,9 +739,9 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
             {queue.length > 0 && (
               <div className="card">
                 <h3>
-                  Naplánované zakázky, celkem {planned.toLocaleString('cs')} mil. Každá další platí déle, aby se stihly ty před ní.
+                  Naplánované zakázky, celkem {planned.toLocaleString('cs')} {unit}. Každá další platí déle, aby se stihly ty před ní.
                 </h3>
-                <JobList jobs={queue} gameTime={opened?.gameTime ?? 0} icons={icons ?? {}} editing={editing} onEdit={editJob} onRemove={removeJob} />
+                <JobList game={game} jobs={queue} gameTime={opened?.gameTime ?? 0} icons={icons ?? {}} editing={editing} onEdit={editJob} onRemove={removeJob} />
               </div>
             )}
             {from && to && load ? (
@@ -722,7 +754,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                     </span>
                   </div>
                   <div className="distance">
-                    {km === null || Number.isNaN(km) ? '?' : `${typed === null && !to.exact ? 'asi ' : ''}${miles(km)} mil`}
+                    {km === null || Number.isNaN(km) ? '?' : `${typed === null && !to.exact ? 'asi ' : ''}${distance(km)} ${unit}`}
                     <br />→
                   </div>
                   <div className="to">
@@ -738,7 +770,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
                     <span>náklad</span>
                   </div>
                   <div>
-                    <b>{pounds(load.mass)}</b>
+                    <b>{mass(load.mass)}</b>
                     <span>váha nákladu</span>
                   </div>
                   <div>
@@ -770,7 +802,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
         <div className="page">
           <div className="card">
             <label>
-              Složka ATS
+              {shared ? 'Složka ETS2, společná s autobusy' : 'Složka ATS'}
               <input value={dir ?? ''} onChange={(e) => setDir(e.target.value)} />
             </label>
           </div>
@@ -804,6 +836,7 @@ export default function Freight({ hidden, gameSwitch }: { hidden: boolean; gameS
 
       {writeOpen && (
         <FreightWriteDialog
+          game={game}
           jobs={queue}
           gameTime={opened?.gameTime ?? 0}
           icons={icons ?? {}}
